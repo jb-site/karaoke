@@ -48,6 +48,13 @@ function cover(url, size = "") {
     : h("div", { class: `art ${size} art-blank`, "aria-hidden": "true" }, "♪");
 }
 
+// Who sings a song: the people it was assigned to, or else whoever added it.
+const singersOf = (s) => (s.singers?.length ? s.singers : [s.requested_by]);
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function joinNames(names) {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
+
 // ---------- setup check ----------
 
 if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY) {
@@ -159,7 +166,7 @@ async function spotifyApi(path, method = "GET", body) {
 }
 
 function playlistDescription(party, songs) {
-  let d = `Karaoke requests: ` + songs.map((s, i) => `${i + 1}. ${s.title} (${s.requested_by})`).join(" · ");
+  let d = `Karaoke: ` + songs.map((s, i) => `${i + 1}. ${s.title} (${joinNames(singersOf(s))})`).join(" · ");
   d = d.replace(/[<>"\n\r]/g, "");
   return d.length > 290 ? d.slice(0, 287) + "…" : d;
 }
@@ -371,6 +378,34 @@ async function viewParty(partyId) {
     value: store.get("myName") ?? "",
     oninput: (e) => store.set("myName", e.target.value),
   });
+  // "Who would you like to sing this?" — optional, any number of people.
+  let singers = [];
+  const $chips = h("div", { class: "chips" });
+  const $people = h("datalist", { id: "people-list" });
+  const $singerInput = h("input", {
+    class: "chip-input", placeholder: "Type a name, press Enter", list: "people-list",
+    maxlength: "40", enterkeyhint: "done", autocomplete: "off", "aria-label": "Add a singer",
+  });
+  function renderChips() {
+    $chips.replaceChildren(...singers.map((n, i) => h("span", { class: "chip" },
+      h("span", { text: n }),
+      h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${n}`, onclick: () => { singers.splice(i, 1); renderChips(); } }, "×"))));
+    $singerInput.placeholder = singers.length ? "Add another" : "Type a name, press Enter";
+  }
+  function commitSinger() {
+    const v = $singerInput.value.replace(/,/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    $singerInput.value = "";
+    if (v && singers.length < 10 && !singers.some((n) => sameName(n, v))) singers.push(v);
+    renderChips();
+  }
+  $singerInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commitSinger(); }
+    else if (e.key === "Backspace" && !$singerInput.value && singers.length) { singers.pop(); renderChips(); }
+  });
+  $singerInput.addEventListener("change", commitSinger);
+  const $singerField = h("div", { class: "chip-field", onclick: (e) => { if (e.target === e.currentTarget || e.target === $chips) $singerInput.focus(); } },
+    $chips, $singerInput, $people);
+
   const $search = h("input", {
     class: "field search", type: "search", placeholder: "Song or artist", autocomplete: "off",
     enterkeyhint: "search", "aria-label": "Search songs",
@@ -384,14 +419,23 @@ async function viewParty(partyId) {
     h("h2", { class: "big", text: "Add your songs" }),
     h("p", { class: "muted", text: "No Spotify account needed. Pop your name in, find a song, tap +." }),
     h("label", { class: "label", text: "Your name" }), $name,
+    h("label", { class: "label" }, "Who would you like to sing this? ", h("span", { class: "muted", text: "(optional)" })),
+    $singerField,
+    h("p", { class: "hint muted", text: "Leave it empty if you're singing. Add more than one name for a duet." }),
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
     $results, $classics);
 
   // --- right column: the list ---
   const $list = h("ol", { class: "songs" });
   const $listCount = h("span", { class: "pill" });
+  let view = ["order", "singer", "submitter"].includes(store.get("view")) ? store.get("view") : "order";
+  const viewBtns = [["order", "In order"], ["singer", "By singer"], ["submitter", "Added by"]].map(([v, label]) =>
+    h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view", v); renderList(); } }, label));
   const listCard = h("section", { class: "card" },
-    h("div", { class: "row" }, h("h2", { class: "big", text: "The songs" }), $listCount),
+    h("div", { class: "row list-head" }, h("h2", { class: "big", text: "The songs" }), $listCount),
+    h("div", { class: "row wrap list-tools" },
+      h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns),
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => openRoulette() }, "🎲 Song roulette")),
     $list);
 
   $app.replaceChildren(h("div", { class: "layout" },
@@ -399,6 +443,55 @@ async function viewParty(partyId) {
     h("div", { class: "col-right" }, addCard, listCard)));
 
   // --- behaviour ---
+
+  // Song roulette: a random person from everyone at the party, and a random song from the list.
+  const everyone = () => {
+    const m = new Map();
+    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) m.set(n.trim().toLowerCase(), n.trim());
+    return [...m.values()];
+  };
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  let $roulette = null;
+  function openRoulette() {
+    if (!songs.length) return toast("Add some songs first");
+    if ($roulette) $roulette.remove();
+    const $who = h("div", { class: "r-who" });
+    const $song = h("div", { class: "r-song" });
+    const $artist = h("div", { class: "r-artist muted" });
+    const $art = h("div", { class: "r-art" });
+    const $spin = h("button", { class: "btn btn-accent", type: "button", onclick: spin }, "Spin again");
+    const close = () => { $roulette.remove(); $roulette = null; document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    $roulette = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+      h("div", { class: "card roulette", role: "dialog", "aria-label": "Song roulette" },
+        h("p", { class: "eyebrow", text: "🎲 Song roulette" }),
+        $art, h("p", { class: "r-label muted", text: "Up next" }), $who,
+        h("p", { class: "r-label muted", text: "sings" }), $song, $artist,
+        h("div", { class: "row wrap r-actions" }, $spin,
+          h("button", { class: "btn btn-ghost", type: "button", onclick: close }, "Close"))));
+    document.body.append($roulette);
+    function show(person, song) {
+      $who.textContent = person;
+      $song.textContent = song.title;
+      $artist.textContent = song.artist;
+      $art.replaceChildren(cover(song.image, "big"));
+    }
+    function spin() {
+      const people = everyone();
+      $spin.disabled = true;
+      $roulette.querySelector(".roulette").classList.add("spinning");
+      let n = 0;
+      const steps = 16;
+      const tick = () => {
+        show(pick(people), pick(songs));
+        if (++n < steps) setTimeout(tick, 40 + n * n * 1.2);
+        else { $spin.disabled = false; $roulette?.querySelector(".roulette").classList.remove("spinning"); }
+      };
+      tick();
+    }
+    spin();
+  }
 
   function copy(text, msg) {
     navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
@@ -461,17 +554,24 @@ async function viewParty(partyId) {
     const existing = onList(track.id);
     if (existing) return toast(`Already on the list, picked by ${existing.requested_by}`);
     if (!name) { $name.focus(); $name.classList.add("shake"); setTimeout(() => $name.classList.remove("shake"), 500); return toast("Add your name first"); }
+    if ($singerInput.value.trim()) commitSinger();
+    // Only you singing? Store nothing, so it falls back to the person who added it.
+    const assigned = singers.length === 1 && sameName(singers[0], name) ? [] : [...singers];
     btn.disabled = true;
-    const { error } = await db.from("songs").insert({
+    const row = {
       party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
       album: track.album, year: track.year, image: track.image, requested_by: name,
-    });
+    };
+    if (assigned.length) row.singers = assigned;
+    const { error } = await db.from("songs").insert(row);
     btn.disabled = false;
     if (error) {
       if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
       return toast("Couldn't add that. Try again.");
     }
-    toast(`Added ${track.title} 🎤`);
+    toast(assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
+    singers = [];
+    renderChips();
     await refresh();
   }
 
@@ -496,18 +596,51 @@ async function viewParty(partyId) {
   function renderList() {
     $listCount.textContent = String(songs.length);
     $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
-    $list.replaceChildren(...(songs.length ? songs.map((s, i) => h("li", { class: "song" },
-      h("span", { class: "num", text: String(i + 1) }),
-      cover(s.image),
-      h("div", { class: "track-text" },
-        h("div", { class: "t-title", text: s.title }),
-        h("div", { class: "t-artist", text: s.artist }),
-        h("div", { class: "by" }, "🎤 ", h("span", { text: s.requested_by }))),
-      isHost ? h("button", {
-        class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Remove ${s.title}`,
-        onclick: () => removeSong(s),
-      }, "✕") : null))
-      : [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]));
+    for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
+
+    const songRow = (s) => {
+      const who = singersOf(s);
+      const addedBySomeoneElse = !(who.length === 1 && sameName(who[0], s.requested_by));
+      return h("li", { class: "song" },
+        h("span", { class: "num", text: String(songs.indexOf(s) + 1) }),
+        cover(s.image),
+        h("div", { class: "track-text" },
+          h("div", { class: "t-title", text: s.title }),
+          h("div", { class: "t-artist", text: s.artist }),
+          h("div", { class: "by" }, "🎤 ", h("span", { text: joinNames(who) }),
+            addedBySomeoneElse ? h("span", { class: "added-by", text: ` · added by ${s.requested_by}` }) : null)),
+        isHost ? h("button", {
+          class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Remove ${s.title}`,
+          onclick: () => removeSong(s),
+        }, "✕") : null);
+    };
+
+    // Group songs by person. A duet shows up under each singer.
+    const grouped = (namesFor) => {
+      const groups = new Map();
+      for (const s of songs) {
+        for (const n of namesFor(s)) {
+          const key = n.trim().toLowerCase();
+          if (!groups.has(key)) groups.set(key, { name: n.trim(), songs: [] });
+          groups.get(key).songs.push(s);
+        }
+      }
+      return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).flatMap((g) => [
+        h("li", { class: "group-head" }, h("span", { text: g.name }),
+          h("span", { class: "muted", text: g.songs.length === 1 ? "1 song" : `${g.songs.length} songs` })),
+        ...g.songs.map(songRow),
+      ]);
+    };
+
+    $list.replaceChildren(...(!songs.length ? [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]
+      : view === "singer" ? grouped(singersOf)
+      : view === "submitter" ? grouped((s) => [s.requested_by])
+      : songs.map(songRow)));
+
+    // Name suggestions for the singer box: everyone already at the party.
+    const people = new Map();
+    for (const s of songs) for (const n of [s.requested_by, ...(s.singers ?? [])]) people.set(n.trim().toLowerCase(), n.trim());
+    $people.replaceChildren(...[...people.values()].sort().map((n) => h("option", { value: n })));
 
     const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
     $collage.className = `collage n${Math.min(imgs.length, 4) === 3 ? 2 : Math.min(imgs.length, 4)}`;
@@ -526,7 +659,7 @@ async function viewParty(partyId) {
 
   async function refresh() {
     const { data, error } = await db.from("songs")
-      .select("id, track_id, title, artist, album, year, image, requested_by, created_at")
+      .select("*")
       .eq("party_id", partyId).order("created_at").order("id");
     if (!error) { songs = data; renderList(); }
   }

@@ -191,3 +191,53 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .field-sm { padding: 9px 12px; font-size: 15px; }
 .archived { margin-top: 18px; }
 .archived summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+
+/* singer picker */
+.chip-field {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; cursor: text;
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 14px;
+  padding: 8px 10px; min-height: 52px; transition: border-color 0.2s, box-shadow 0.2s;
+}
+.chip-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(255, 204, 51, 0.15); }
+.chips { display: contents; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px;
+  background: rgba(255, 204, 51, 0.15); color: var(--accent); border-radius: 999px; font-weight: 600; font-size: 14px;
+}
+.chip-x { background: none; border: 0; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.chip-input {
+  flex: 1; min-width: 140px; background: none; border: 0; outline: none; color: var(--text);
+  font: inherit; font-size: 16px; padding: 6px;
+}
+.chip-input::placeholder { color: #6b6b80; }
+.hint { font-size: 13px; margin: 6px 0 0; }
+
+/* list views */
+.list-head { justify-content: flex-start; }
+.seg { display: inline-flex; gap: 4px; padding: 4px; margin-top: 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); }
+.seg-btn { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
+.seg-btn.on { background: var(--accent); color: var(--accent-ink); }
+.group-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  padding: 16px 4px 6px; font-weight: 800; font-size: 17px; border-bottom: 1px solid var(--line);
+}
+.group-head .muted { font-weight: 500; font-size: 13px; }
+.added-by { color: var(--muted); font-weight: 400; }
+.chip-input::-webkit-calendar-picker-indicator { display: none !important; }
+.list-tools { justify-content: space-between; margin-top: 8px; }
+.list-tools .seg { margin-top: 0; }
+
+/* song roulette */
+.overlay {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px;
+  background: rgba(5, 5, 10, 0.75); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.roulette { width: min(440px, 100%); text-align: center; background: var(--card-solid); padding: 28px 24px; }
+.r-art { display: grid; place-items: center; margin: 6px 0 14px; }
+.art.big { width: 140px; height: 140px; border-radius: 14px; box-shadow: 0 0 40px rgba(255, 204, 51, 0.25); }
+.r-label { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.r-who { font-size: clamp(28px, 7vw, 40px); font-weight: 800; color: var(--accent); margin: 2px 0 8px; letter-spacing: -0.02em; word-break: break-word; }
+.r-song { font-size: 22px; font-weight: 800; margin-top: 4px; word-break: break-word; }
+.r-artist { margin-bottom: 20px; }
+.r-actions { justify-content: center; }
+.spinning .r-who, .spinning .r-song { opacity: 0.75; }

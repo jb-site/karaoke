@@ -137,3 +137,13 @@ grant execute on function public.list_parties() to anon, authenticated;
 grant execute on function public.rename_party(text, text) to anon, authenticated;
 grant execute on function public.archive_party(text, boolean) to anon, authenticated;
 grant execute on function public.delete_party(text) to anon, authenticated;
+
+-- ===== 003: singers (also in migrations/003_singers.sql) =====
+alter table public.songs add column if not exists singers text[] not null default '{}';
+
+alter table public.songs drop constraint if exists songs_singers_check;
+alter table public.songs add constraint songs_singers_check
+  check (coalesce(array_length(singers, 1), 0) <= 10
+         and char_length(array_to_string(singers, ',')) <= 450);
+
+grant insert (singers) on public.songs to anon, authenticated;
