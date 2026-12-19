@@ -84,6 +84,9 @@ const isOwner = () => !!me && key(me.name) === key(OWNER);
 // A song for "Anyone" stores this as its only singer.
 const ANYONE = "Anyone";
 const isAnyone = (n) => key(n) === key(ANYONE);
+// Test accounts only show up for the owner.
+const isTestName = (n) => /test/i.test(n ?? "");
+const visiblePeople = () => people.filter((p) => isOwner() || !isTestName(p.name) || p.id === me?.id);
 
 // Unregistered names still get a steady colour, picked from the name.
 function colorOf(name) {
@@ -158,12 +161,14 @@ function renderMe() {
 function openProfile({ welcome = false } = {}) {
   if (!me) return;
   let look = { color: me.color, avatar: me.avatar };
+  const $nameField = h("input", { class: "field field-sm", value: me.name, maxlength: "40", "aria-label": "Your name",
+    oninput: () => render() });
   const $preview = h("div", { class: "profile-preview" });
   const $avatars = h("div", { class: "pick-grid" });
   const $colors = h("div", { class: "pick-grid colors" });
   function render() {
     $preview.replaceChildren(avatar({ ...me, ...look }, "xl"),
-      h("div", { class: "profile-name", style: `--pc:${look.color}`, text: me.name }));
+      h("div", { class: "profile-name", style: `--pc:${look.color}`, text: $nameField.value.trim() || me.name }));
     $avatars.replaceChildren(...AVATARS.map((a) => h("button", {
       class: `pick ${a === look.avatar ? "on" : ""}`, type: "button", "aria-label": `Avatar ${a}`,
       "aria-pressed": String(a === look.avatar), onclick: () => { look.avatar = a; render(); },
@@ -177,6 +182,11 @@ function openProfile({ welcome = false } = {}) {
   }
   const close = () => $overlay.remove();
   async function save() {
+    const newName = $nameField.value.replace(/\s+/g, " ").trim();
+    if (newName && newName !== me.name) {
+      const err = await renamePerson(me, newName);
+      if (err) return toast(err);
+    }
     if (look.color !== me.color || look.avatar !== me.avatar) {
       const { data, error } = await db.rpc("set_person_look", { p_id: me.id, p_color: look.color, p_avatar: look.avatar });
       if (error || !data?.[0]) return toast("Couldn't save that. Try again.");
@@ -193,16 +203,77 @@ function openProfile({ welcome = false } = {}) {
       h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: save }, "✕")),
     welcome ? h("p", { class: "muted", text: "Here's your avatar and colour. Change them if you like." }) : null,
     $preview,
+    h("p", { class: "label", text: "Name" }), $nameField,
     h("p", { class: "label", text: "Avatar" }), $avatars,
     h("p", { class: "label", text: "Colour" }), $colors,
     h("div", { class: "row wrap profile-actions" },
       h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save"),
       welcome ? null : h("button", { class: "btn btn-ghost", type: "button", onclick: () => {
         store.del("meId"); location.reload();
-      } }, "I'm not " + me.name)));
+      } }, "I'm not " + me.name)),
+    isOwner() && !welcome ? peopleManager() : null);
   const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) save(); } }, $box);
   render();
   document.body.append($overlay);
+}
+
+// Rename anyone. Their songs follow the new name. Returns an error message, or null.
+async function renamePerson(p, name) {
+  if (isAnyone(name)) return "Pick a different name";
+  const { data, error } = await db.rpc("rename_person", { p_id: p.id, p_name: name });
+  if (error || !data?.[0]) return error?.code === "23505" || /taken/.test(error?.message ?? "") ? `Someone's already called ${name}` : "Couldn't rename. Try again.";
+  people = people.map((x) => (x.id === p.id ? { ...x, ...data[0] } : x));
+  if (me?.id === p.id) { Object.assign(me, data[0]); store.set("myName", me.name); renderMe(); }
+  onPeopleChange();
+  return null;
+}
+
+// Owner only: rename or delete anyone.
+function peopleManager() {
+  const $box = h("div", { class: "people-manage" });
+  function render() {
+    const others = people.filter((p) => p.id !== me.id);
+    $box.replaceChildren(h("hr"), h("h2", { text: "Everyone" }),
+      h("p", { class: "small muted", text: "Only you see this. Deleting someone keeps their songs." }),
+      others.length ? h("div", { class: "pm-rows" }, others.map(row)) : h("p", { class: "muted small", text: "No one else yet." }));
+  }
+  function row(p) {
+    const $row = h("div", { class: "pm-row" });
+    let armed = false;
+    const show = () => $row.replaceChildren(...[avatar(p, "sm"),
+      h("span", { class: "pm-name", style: `--pc:${p.color}`, text: p.name }),
+      isTestName(p.name) ? h("span", { class: "pill pm-test", title: "Test name: only you see it", text: "test" }) : null,
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: edit }, "Rename"),
+      h("button", { class: "btn btn-ghost btn-sm btn-danger", type: "button", onclick: async (e) => {
+        if (!armed) { armed = true; e.target.textContent = "Tap to confirm"; setTimeout(() => { armed = false; e.target.textContent = "Delete"; }, 3000); return; }
+        const { error } = await db.rpc("delete_person", { p_id: p.id });
+        if (error) return toast("Couldn't delete. Try again.");
+        people = people.filter((x) => x.id !== p.id);
+        toast(`Deleted ${p.name}`);
+        onPeopleChange();
+        render();
+      } }, "Delete")].filter(Boolean));
+    function edit() {
+      const f = h("input", { class: "field field-sm", value: p.name, maxlength: "40", "aria-label": `New name for ${p.name}` });
+      const go = async () => {
+        const n = f.value.replace(/\s+/g, " ").trim();
+        if (!n || n === p.name) return show();
+        const err = await renamePerson(p, n);
+        if (err) return toast(err);
+        p = people.find((x) => x.id === p.id) ?? p;
+        render();
+      };
+      f.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") show(); });
+      $row.replaceChildren(avatar(p, "sm"), f,
+        h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: go }, "Save"),
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: show }, "Cancel"));
+      f.focus(); f.select();
+    }
+    show();
+    return $row;
+  }
+  render();
+  return $box;
 }
 
 // Hook for the current view to repaint names when someone changes colour.
@@ -234,7 +305,7 @@ function viewWhoAreYou() {
     },
   }, input, btn);
   const choose = (p) => { signIn(p); route(); };
-  const sorted = [...people].sort((a, b) =>
+  const sorted = people.filter((p) => !isTestName(p.name)).sort((a, b) =>
     (key(b.name) === key(OWNER)) - (key(a.name) === key(OWNER)) || a.name.localeCompare(b.name));
   $app.replaceChildren(h("section", { class: "card narrow who" },
     h("p", { class: "eyebrow", text: "Karaoke Night" }),
@@ -632,7 +703,7 @@ async function viewParty(partyId) {
     const head = h("div", { class: "row picker-head" }, h("span", { class: "label", text: "Who sings?" }), seg);
     if (singMode !== "pick") return $picker.replaceChildren(head);
     // Everyone registered, plus typed names not registered yet. Me first, for duets.
-    const names = [...people.map((p) => p.name)];
+    const names = [...visiblePeople().map((p) => p.name)];
     for (const n of picked) if (!names.some((x) => sameName(x, n))) names.push(n);
     names.sort((a, b) => (sameName(b, myName()) - sameName(a, myName())) || a.localeCompare(b));
     $picker.replaceChildren(head, h("div", { class: "pick-panel" },
@@ -930,7 +1001,7 @@ async function viewParty(partyId) {
     }
   }
 
-  onPeopleChange = () => { renderPicker(); renderList(); };
+  onPeopleChange = () => { renderPicker(); renderList(); refresh(); };
   renderPicker();
   await refresh();
   loadClassics().then((t) => { classics = t; renderResults(); });
