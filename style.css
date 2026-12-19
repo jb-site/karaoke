@@ -59,7 +59,8 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
   -webkit-backdrop-filter: blur(12px);
 }
 .card + .card { margin-top: 18px; }
-.narrow { max-width: 520px; margin: 40px auto; }
+.narrow { max-width: 620px; margin: 40px auto; }
+.narrow + .narrow { margin-top: 18px; }
 
 .layout { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) {
@@ -173,3 +174,20 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
   font-weight: 500; z-index: 10; max-width: calc(100vw - 32px); text-align: center;
 }
 #toast[hidden] { display: none; }
+
+/* party list on the landing page */
+.party-list { margin-top: 18px; }
+.party-rows { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
+.party-row {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, 0.03);
+}
+.party-row .track-text { min-width: 160px; }
+.p-name { color: var(--text); font-weight: 600; text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-name:hover { color: var(--accent); }
+.party-actions { flex-wrap: wrap; gap: 6px; }
+.btn-sm { padding: 7px 12px; font-size: 14px; }
+.btn-danger:hover { color: #ff6b6b; border-color: #ff6b6b; }
+.field-sm { padding: 9px 12px; font-size: 15px; }
+.archived { margin-top: 18px; }
+.archived summary { cursor: pointer; color: var(--muted); font-weight: 600; }

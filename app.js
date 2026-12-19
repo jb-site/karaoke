@@ -211,13 +211,86 @@ function viewLanding() {
     },
   }, h("label", { class: "label", text: "Name your playlist" }), input, btn);
 
+  const $parties = h("div");
   $app.replaceChildren(
     h("section", { class: "card narrow hero-landing" },
       h("p", { class: "eyebrow", text: "Karaoke Night" }),
       h("h1", { text: "Build the setlist together" }),
       h("p", { class: "muted", text: "Make a playlist, share the link, and everyone adds their songs. You'll always know who picked what." }),
-      form));
+      form),
+    $parties);
   input.focus();
+  renderPartyList($parties);
+}
+
+async function renderPartyList($box) {
+  const { data, error } = await db.rpc("list_parties");
+  if (error || !data?.length) { $box.replaceChildren(); return; }
+  const active = data.filter((p) => !p.archived);
+  const archived = data.filter((p) => p.archived);
+  const reload = () => renderPartyList($box);
+  const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+  async function act(fn, args, msg) {
+    const { error } = await db.rpc(fn, args);
+    if (error) return toast("That didn't work. Try again.");
+    if (msg) toast(msg);
+    reload();
+  }
+
+  function row(p) {
+    const songs = Number(p.song_count);
+    const meta = `${songs === 1 ? "1 song" : `${songs} songs`} · ${fmtDate(p.created_at)}`;
+    const nameLink = h("a", { class: "p-name", href: `./?p=${p.id}#host=${p.host_key}`, text: p.name });
+    const main = h("div", { class: "track-text" }, nameLink, h("div", { class: "t-meta", text: meta }));
+    const $row = h("div", { class: "party-row" }, main);
+
+    function startRename() {
+      const field = h("input", { class: "field field-sm", value: p.name, maxlength: "80", "aria-label": "New name" });
+      const save = async () => {
+        const name = field.value.trim();
+        if (!name || name === p.name) return reload();
+        await act("rename_party", { p_party: p.id, p_name: name }, "Renamed");
+      };
+      field.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") save();
+        if (e.key === "Escape") reload();
+      });
+      main.replaceChildren(field);
+      actions.replaceChildren(
+        h("button", { class: "btn btn-accent btn-sm", onclick: save }, "Save"),
+        h("button", { class: "btn btn-ghost btn-sm", onclick: reload }, "Cancel"));
+      field.focus();
+      field.select();
+    }
+
+    let armed = false;
+    const actions = h("div", { class: "row party-actions" },
+      ...(p.archived ? [
+        h("button", { class: "btn btn-ghost btn-sm", onclick: () => act("archive_party", { p_party: p.id, p_archived: false }, "Restored") }, "Restore"),
+        h("button", {
+          class: "btn btn-ghost btn-sm btn-danger",
+          onclick: (e) => {
+            if (!armed) { armed = true; e.target.textContent = "Tap to confirm"; setTimeout(() => { armed = false; e.target.textContent = "Delete"; }, 3000); return; }
+            act("delete_party", { p_party: p.id }, "Deleted");
+          },
+        }, "Delete"),
+      ] : [
+        h("a", { class: "btn btn-accent btn-sm", href: `./?p=${p.id}#host=${p.host_key}` }, "Open"),
+        h("button", { class: "btn btn-ghost btn-sm", onclick: startRename }, "Rename"),
+        h("button", { class: "btn btn-ghost btn-sm", onclick: () => act("archive_party", { p_party: p.id, p_archived: true }, "Archived") }, "Archive"),
+      ]));
+    $row.append(actions);
+    return $row;
+  }
+
+  $box.replaceChildren(
+    h("section", { class: "card narrow party-list" },
+      h("h2", { class: "big", text: "Parties" }),
+      active.length ? h("div", { class: "party-rows" }, active.map(row)) : h("p", { class: "muted", text: "No active parties." }),
+      archived.length ? h("details", { class: "archived" },
+        h("summary", { text: `Archived (${archived.length})` }),
+        h("div", { class: "party-rows" }, archived.map(row))) : null));
 }
 
 async function viewParty(partyId) {
