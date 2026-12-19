@@ -41,7 +41,7 @@ hr { border: 0; border-top: 1px dashed var(--line); margin: 20px 0; }
   font-weight: 600; color: var(--accent); margin-bottom: 8px;
 }
 
-.top { display: flex; justify-content: center; padding: 22px 16px 6px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 1120px; margin: 0 auto; padding: 18px 16px 6px; }
 .brand {
   color: var(--text); text-decoration: none; font-weight: 800; font-size: 20px;
   letter-spacing: -0.02em; display: inline-flex; gap: 8px; align-items: center;
@@ -288,3 +288,65 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .deleted-songs .songs { margin-top: 6px; padding: 0; list-style: none; }
 .song.deleted { opacity: 0.6; }
 .song.deleted:hover { opacity: 1; }
+
+/* people: avatars, colours, who are you */
+.avatar {
+  --pc: var(--accent);
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
+  background: color-mix(in srgb, var(--pc) 22%, #14141f); box-shadow: inset 0 0 0 2px var(--pc);
+  font-size: 19px; line-height: 1; color: var(--pc); font-weight: 800;
+}
+.avatar.sm { width: 28px; height: 28px; font-size: 15px; }
+.avatar.lg { width: 64px; height: 64px; font-size: 34px; box-shadow: inset 0 0 0 3px var(--pc); }
+.avatar.xl { width: 96px; height: 96px; font-size: 52px; box-shadow: inset 0 0 0 4px var(--pc); }
+.name-tag { color: var(--pc); font-weight: 600; white-space: nowrap; }
+.nt-av { margin-right: 3px; }
+.nt-av:empty { display: none; }
+.by .added-by .name-tag { font-weight: 500; }
+.chip { background: color-mix(in srgb, var(--pc, var(--accent)) 16%, transparent); color: var(--pc, var(--accent)); }
+.gh-name { display: inline-flex; align-items: center; gap: 8px; }
+
+.me-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 999px; color: var(--text); font: inherit;
+}
+.me-btn:hover { border-color: var(--muted); }
+.me-name { color: var(--pc); font-weight: 700; font-size: 15px; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-badge {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;
+  background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 2px 6px;
+}
+
+.who { text-align: center; }
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin: 10px 0 22px; }
+.person {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 16px; font: inherit; color: var(--text);
+  transition: transform 0.15s, border-color 0.15s;
+}
+.person:hover, .person:focus-visible { border-color: var(--pc); transform: translateY(-2px); }
+.person-name { color: var(--pc); font-weight: 700; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .label { text-align: left; }
+.new-person { gap: 8px; }
+.new-person .field { flex: 1; min-width: 0; }
+
+.whoami { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 4px; }
+
+.profile { width: min(460px, 100%); background: var(--card-solid); max-height: calc(100vh - 32px); overflow-y: auto; }
+.profile-preview { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.profile-name { color: var(--pc); font-size: 22px; font-weight: 800; }
+.pick-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.pick {
+  aspect-ratio: 1; font-size: 22px; line-height: 1; border-radius: 12px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.05); border: 2px solid transparent;
+}
+.pick.on { border-color: var(--accent); background: rgba(255, 204, 51, 0.15); }
+.swatch {
+  aspect-ratio: 1; border-radius: 50%; cursor: pointer; background: var(--pc); border: 3px solid transparent;
+  outline: 2px solid transparent; position: relative;
+}
+.swatch.on { border-color: #14141f; outline-color: var(--pc); }
+.swatch.taken::after { content: ""; position: absolute; inset: 35%; border-radius: 50%; background: rgba(20, 20, 31, 0.45); }
+.profile-actions { margin-top: 18px; gap: 8px; }
+@media (max-width: 420px) { .pick-grid { grid-template-columns: repeat(6, 1fr); } }
+.by { color: var(--muted); }

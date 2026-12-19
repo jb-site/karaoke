@@ -13,7 +13,7 @@ function svg(tag, attrs = {}) {
   return el;
 }
 
-function buildWheel(people) {
+function buildWheel(people, colorOf) {
   const n = people.length;
   const seg = 360 / n;
   const g = svg("g", { class: "wheel-rot" });
@@ -24,7 +24,7 @@ function buildWheel(people) {
   people.forEach((name, i) => {
     // Avoid the last slice matching the first one next to it.
     const ci = n > 1 && i === n - 1 && i % COLORS.length === 0 ? 1 : i % COLORS.length;
-    const color = COLORS[ci];
+    const color = colorOf ? colorOf(name) : COLORS[ci];
     if (n === 1) g.append(svg("circle", { cx: 100, cy: 100, r: 96, fill: color }));
     else {
       const [x1, y1] = pt(i * seg, 96);
@@ -40,7 +40,7 @@ function buildWheel(people) {
     const t = svg("text", {
       x: tx, y: ty, "text-anchor": "middle", "dominant-baseline": "middle",
       transform: `rotate(${mid - 90} ${tx} ${ty})`,
-      fill: color === "#ffcc33" || color === "#22c55e" || color === "#06b6d4" ? "#1a1400" : "#fff",
+      fill: "#14141f",
       "font-size": n > 12 ? 8 : n > 7 ? 10 : 12, "font-weight": 700,
     });
     t.textContent = label;
@@ -51,7 +51,7 @@ function buildWheel(people) {
   return { el: s, rot: g, seg };
 }
 
-export function openRoulette({ songs, people, singersOf, h, cover, toast }) {
+export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf }) {
   if (!songs.length) return toast("Add some songs first");
   const isTheirs = (song, person) => {
     const p = person.toLowerCase();
@@ -80,7 +80,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast }) {
   function renderFrom() { $fromBtns.forEach((b, i) => b.classList.toggle("on", (i === 1) === fromTheirs)); }
 
   // --- stage ---
-  const wheel = buildWheel(people);
+  const wheel = buildWheel(people, colorOf);
   const $wheelWrap = h("div", { class: "wheel-wrap" }, h("div", { class: "wheel-pointer", "aria-hidden": "true" }), wheel.el);
   const $picked = h("div", { class: "r-picked" });
   const $reelTrack = h("div", { class: "reel-track" });
@@ -151,7 +151,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast }) {
       const song = await spinReel(pool);
       $reel.classList.add("landed");
       $result.replaceChildren(
-        h("div", { class: "r-who", text: person }),
+        h("div", { class: "r-who", style: colorOf ? `color:${colorOf(person)}` : null, text: person }),
         h("div", { class: "r-label muted", text: "sings" }),
         h("div", { class: "r-song", text: song.title }),
         h("div", { class: "muted", text: song.artist }),
