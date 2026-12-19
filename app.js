@@ -268,8 +268,21 @@ function peopleManager() {
   const $box = h("div", { class: "people-manage" });
   function render() {
     const others = people.filter((p) => p.id !== me.id);
+    const $new = h("input", { class: "field field-sm", placeholder: "New person's name", maxlength: "40", "aria-label": "New person's name" });
+    const create = async () => {
+      const n = $new.value.replace(/\s+/g, " ").trim();
+      if (!n) return;
+      if (isAnyone(n)) return toast("Pick a real name");
+      if (personByName(n)) return toast(`${personByName(n).name} is already on the list`);
+      try { await registerPerson(n); } catch { return toast("Couldn't add them. Try again."); }
+      toast(`Added ${n}. They'll see their name on "Who are you?"`);
+      onPeopleChange();
+      render();
+    };
+    $new.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
     $box.replaceChildren(
-      h("p", { class: "small muted", text: "Only you see this. Deleting someone keeps their songs." }),
+      h("p", { class: "small muted", text: "Only you see this. Add people ahead of time, then add them to a party's guest list from that party's page. Deleting someone keeps their songs." }),
+      h("div", { class: "row pm-new" }, $new, h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: create }, "Add person")),
       others.length ? h("div", { class: "pm-rows" }, others.map(row)) : h("p", { class: "muted small", text: "No one else yet." }));
   }
   function row(p) {
@@ -315,8 +328,15 @@ function peopleManager() {
 let onPeopleChange = () => {};
 
 // First thing on the site: say who you are.
-function viewWhoAreYou() {
+async function viewWhoAreYou() {
   onPeopleChange = () => {};
+  // Opened from a party link? Show that party's guest list first.
+  const pid = new URLSearchParams(location.search).get("p");
+  let invited = new Set();
+  if (pid && /^[a-f0-9]{8}$/.test(pid)) {
+    const { data } = await db.from("party_guests").select("person_id").eq("party_id", pid);
+    invited = new Set((data ?? []).map((g) => g.person_id));
+  }
   document.title = "Who are you? · Karaoke Night";
   const input = h("input", { class: "field", placeholder: "Your name", maxlength: "40", autocomplete: "given-name", required: true });
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "That's me");
@@ -342,13 +362,19 @@ function viewWhoAreYou() {
   const choose = (p) => { signIn(p); route(); };
   const sorted = people.filter((p) => !isTestName(p.name)).sort((a, b) =>
     (key(b.name) === key(OWNER)) - (key(a.name) === key(OWNER)) || a.name.localeCompare(b.name));
+  const here = sorted.filter((p) => invited.has(p.id));
+  const rest = sorted.filter((p) => !invited.has(p.id));
+  const grid = (list) => h("div", { class: "people-grid" }, list.map((p) => h("button", {
+    class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
+  }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name }))));
   $app.replaceChildren(h("section", { class: "card narrow who" },
     h("p", { class: "eyebrow", text: "Karaoke Night" }),
     h("h1", { text: "Who are you?" }),
     sorted.length ? h("p", { class: "muted", text: "Tap your name." }) : null,
-    sorted.length ? h("div", { class: "people-grid" }, sorted.map((p) => h("button", {
-      class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
-    }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name })))) : null,
+    here.length ? h("p", { class: "label who-group", text: "On the guest list" }) : null,
+    here.length ? grid(here) : null,
+    here.length && rest.length ? h("details", { class: "who-more" }, h("summary", { text: "Someone else" }), grid(rest))
+      : rest.length ? grid(rest) : null,
     h("label", { class: "label", text: sorted.length ? "New here? Add your name" : "Your name" }),
     form));
   if (!sorted.length) input.focus();
@@ -691,10 +717,25 @@ async function viewParty(partyId) {
     const list = guests().sort((a, b) => a.name.localeCompare(b.name));
     const addable = people.filter((p) => !guestIds.has(p.id) && (isOwner() || !isTestName(p.name)))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const $add = canManageGuests() && addable.length ? h("select", {
-      class: "field field-sm guest-add", "aria-label": "Add someone to this party",
-      onchange: async (e) => { const p = people.find((x) => x.id === Number(e.target.value)); if (p) await setGuest(p, true); },
-    }, h("option", { value: "", text: "＋ Add someone…" }), addable.map((p) => h("option", { value: String(p.id), text: `${p.avatar} ${p.name}` }))) : null;
+    // Hosts add guests by name: pick someone from the list, or type a new name to create them.
+    let $add = null;
+    if (canManageGuests()) {
+      const $in = h("input", { class: "field field-sm", placeholder: "Add a guest by name", maxlength: "40",
+        list: "guest-options", autocomplete: "off", enterkeyhint: "done", "aria-label": "Add a guest by name" });
+      const go = async () => {
+        const n = $in.value.replace(/\s+/g, " ").trim();
+        if (!n) return;
+        if (isAnyone(n)) return toast("Pick a real name");
+        let p = personByName(n);
+        if (!p) { try { p = await registerPerson(n); } catch { return toast("Couldn't add them. Try again."); } }
+        if (guestIds.has(p.id)) return toast(`${p.name} is already here`);
+        if (await setGuest(p, true)) toast(`Added ${p.name}`);
+      };
+      $in.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+      $add = h("div", { class: "row guest-add" }, $in,
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: go }, "Add"),
+        h("datalist", { id: "guest-options" }, addable.map((p) => h("option", { value: p.name }))));
+    }
     $guests.replaceChildren(
       h("div", { class: "row list-head" }, h("h2", { text: "Who's here" }), h("span", { class: "pill", text: String(list.length) })),
       list.length ? h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },

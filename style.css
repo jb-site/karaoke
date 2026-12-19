@@ -398,9 +398,17 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .guest-name { color: var(--pc); font-weight: 600; font-size: 14px; padding-right: 4px; }
 .guest .chip-x { color: var(--muted); font-size: 16px; }
 .guest-actions { margin-top: 12px; gap: 8px; }
-.guest-add { width: auto; max-width: 100%; }
 .join-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px;
   padding: 10px 12px; border-radius: 14px; background: rgba(255, 204, 51, 0.1); border: 1px solid rgba(255, 204, 51, 0.3); font-weight: 600;
 }
 .join-banner[hidden] { display: none; }
+.who-group { text-align: left; margin-top: 4px; }
+.who-more { text-align: left; margin: -8px 0 18px; }
+.who-more summary { cursor: pointer; color: var(--muted); font-weight: 600; font-size: 14px; padding: 4px 0; }
+.guest-add { gap: 8px; width: 100%; }
+.guest-add .field { flex: 1; min-width: 0; }
+.guest-actions { flex-direction: column; align-items: stretch; }
+.guest-actions > .btn { align-self: flex-start; }
+.pm-new { gap: 8px; margin-bottom: 12px; }
+.pm-new .field { flex: 1; min-width: 0; }
