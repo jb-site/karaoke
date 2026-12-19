@@ -324,6 +324,8 @@ async function viewParty(partyId) {
   document.title = `${party.name} · Karaoke Night`;
 
   let songs = [];
+  let deleted = [];
+  let deletedOpen = false;
   const guestLink = `${CONFIG.REDIRECT_URI}?p=${partyId}`;
 
   // --- left column: party card (+ host panel) ---
@@ -377,7 +379,7 @@ async function viewParty(partyId) {
   const $name = h("input", {
     class: "field", placeholder: "e.g. Maya", maxlength: "40", autocomplete: "given-name",
     value: store.get("myName") ?? "",
-    oninput: (e) => store.set("myName", e.target.value),
+    oninput: (e) => { store.set("myName", e.target.value); renderListSoon(); },
   });
   // "Who would you like to sing this?" — optional, any number of people.
   let singers = [];
@@ -428,6 +430,10 @@ async function viewParty(partyId) {
 
   // --- right column: the list ---
   const $list = h("ol", { class: "songs" });
+  const $deletedSummary = h("summary");
+  const $deletedList = h("ul", { class: "songs" });
+  const $deleted = h("details", { class: "deleted-songs", hidden: true, ontoggle: (e) => { deletedOpen = e.target.open; } },
+    $deletedSummary, $deletedList);
   const $listCount = h("span", { class: "pill" });
   let view = ["order", "singer", "submitter"].includes(store.get("view")) ? store.get("view") : "order";
   const viewBtns = [["order", "In order"], ["singer", "By singer"], ["submitter", "Added by"]].map(([v, label]) =>
@@ -437,7 +443,7 @@ async function viewParty(partyId) {
     h("div", { class: "row wrap list-tools" },
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns),
       h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => openRoulette() }, "🎲 Song roulette")),
-    $list);
+    $list, $deleted);
 
   $app.replaceChildren(h("div", { class: "layout" },
     h("div", { class: "col-left" }, partyCard, hostPanel),
@@ -513,6 +519,8 @@ async function viewParty(partyId) {
     const name = $name.value.trim();
     const existing = onList(track.id);
     if (existing) return toast(`Already on the list, picked by ${existing.requested_by}`);
+    const binned = deleted.find((s) => s.track_id === track.id);
+    if (binned) return restoreSong(binned);
     if (!name) { $name.focus(); $name.classList.add("shake"); setTimeout(() => $name.classList.remove("shake"), 500); return toast("Add your name first"); }
     if ($singerInput.value.trim()) commitSinger();
     // Only you singing? Store nothing, so it falls back to the person who added it.
@@ -535,23 +543,42 @@ async function viewParty(partyId) {
     await refresh();
   }
 
+  // Who can delete: the person who added it, anyone singing it, or the host.
+  // Deleted songs go to a "Deleted" section where anyone can bring them back.
+  const canDelete = (s) => {
+    if (isHost) return true;
+    const me = $name.value.trim();
+    return !!me && [s.requested_by, ...singersOf(s)].some((n) => sameName(n, me));
+  };
+
   async function removeSong(song) {
     if (!confirmRemove(song)) return;
-    const { error } = await db.rpc("remove_song", { p_song_id: song.id, p_host_key: hostKey });
-    if (error) return toast("Couldn't remove that.");
-    toast(`Removed ${song.title}`);
+    const { error } = await db.rpc("set_song_deleted", {
+      p_song_id: song.id, p_deleted: true, p_by: $name.value.trim() || null, p_host_key: hostKey ?? null,
+    });
+    if (error) return toast("Couldn't delete that.");
+    toast(`Deleted ${song.title}. It's in Deleted if you want it back.`);
     await refresh();
   }
-  // Two taps to remove, no pop-up dialog.
+
+  async function restoreSong(song) {
+    const { error } = await db.rpc("set_song_deleted", { p_song_id: song.id, p_deleted: false });
+    if (error) return toast("Couldn't bring that back.");
+    toast(`${song.title} is back on the list 🎤`);
+    await refresh();
+  }
+
+  // Two taps to delete, no pop-up dialog.
   let armed = null;
   function confirmRemove(song) {
     if (armed === song.id) { armed = null; return true; }
     armed = song.id;
     renderList();
-    toast("Tap ✕ again to remove");
+    toast("Tap ✕ again to delete");
     setTimeout(() => { if (armed === song.id) { armed = null; renderList(); } }, 3000);
     return false;
   }
+  const renderListSoon = debounce(() => renderList(), 250);
 
   function renderList() {
     $listCount.textContent = String(songs.length);
@@ -569,11 +596,19 @@ async function viewParty(partyId) {
           h("div", { class: "t-artist", text: s.artist }),
           h("div", { class: "by" }, "🎤 ", h("span", { text: joinNames(who) }),
             addedBySomeoneElse ? h("span", { class: "added-by", text: ` · added by ${s.requested_by}` }) : null)),
-        isHost ? h("button", {
-          class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Remove ${s.title}`,
-          onclick: () => removeSong(s),
+        canDelete(s) ? h("button", {
+          class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Delete ${s.title}`,
+          title: "Delete", onclick: () => removeSong(s),
         }, "✕") : null);
     };
+
+    const deletedRow = (s) => h("li", { class: "song deleted" },
+      cover(s.image),
+      h("div", { class: "track-text" },
+        h("div", { class: "t-title", text: s.title }),
+        h("div", { class: "t-artist", text: s.artist }),
+        h("div", { class: "by", text: `🎤 ${joinNames(singersOf(s))}${s.deleted_by ? ` · deleted by ${s.deleted_by}` : ""}` })),
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => restoreSong(s) }, "Restore"));
 
     // Group songs by person. A duet shows up under each singer.
     const grouped = (namesFor) => {
@@ -596,6 +631,11 @@ async function viewParty(partyId) {
       : view === "singer" ? grouped(singersOf)
       : view === "submitter" ? grouped((s) => [s.requested_by])
       : songs.map(songRow)));
+
+    $deleted.hidden = !deleted.length;
+    $deleted.open = deletedOpen;
+    $deletedSummary.textContent = `Deleted (${deleted.length})`;
+    $deletedList.replaceChildren(...deleted.map(deletedRow));
 
     // Name suggestions for the singer box: everyone already at the party.
     const people = new Map();
@@ -621,7 +661,11 @@ async function viewParty(partyId) {
     const { data, error } = await db.from("songs")
       .select("*")
       .eq("party_id", partyId).order("created_at").order("id");
-    if (!error) { songs = data; renderList(); }
+    if (!error) {
+      songs = data.filter((s) => !s.deleted_at);
+      deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
+      renderList();
+    }
   }
 
   async function onSync() {
@@ -651,6 +695,7 @@ async function viewParty(partyId) {
   // Live updates from everyone else.
   db.channel(`party-${partyId}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
       if (songs.some((s) => s.id === p.old?.id)) refresh();
     })
