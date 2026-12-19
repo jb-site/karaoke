@@ -53,6 +53,7 @@ function cover(url, size = "") {
 const singersOf = (s) => (s.singers?.length ? s.singers : [s.requested_by]);
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function joinNames(names) {
+  names = names.map((n) => (typeof displayName === "function" ? displayName(n) : n));
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
 
@@ -71,10 +72,8 @@ const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 // ---------- people: who you are, your colour and avatar ----------
 
 const OWNER = "Jon";
-const COLORS = ["#ffcc33","#a78bfa","#22d3ee","#fb7185","#4ade80","#fb923c","#60a5fa","#f472b6",
-  "#facc15","#2dd4bf","#c084fc","#f87171","#a3e635","#38bdf8","#fbbf24","#e879f9"];
-const AVATARS = ["🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬",
-  "🐱","🐶","🐰","🐻","🐲","👽","🤖","👻","🎸","🎷","🥁","🎺","🌟","🔥","🌈","🍕"];
+const COLORS = ["#ffd43b","#ff922b","#fa5252","#f783ac","#d6336c","#be4bdb","#9775fa","#4c6ef5","#74c0fc","#15aabf","#38d9a9","#40c057","#a9e34b","#c69c6d","#f8f9fa"];
+const AVATARS = ["🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬","🐱","🐶","🐰","🐻","🐲","🐷","🐮","🐔","🦆","🦩","🦜","🐳","🦈","🦀","🦔","🦥","🦦","🦘","🐺","🐗","🦓","🦒","🐘","👽","🤖","👻","🤠","😎","🥳","🧙","🧛","🧜","🦸","🥷","👑","💎","🎸","🎷","🥁","🎺","🎹","🎻","🪩","🎤","🌟","🔥","🌈","🍕","🍩","🌮","🍉","🌵","🌻","🍄","🚀","⚡"];
 
 let people = [];
 let me = null;
@@ -97,6 +96,7 @@ function colorOf(name) {
   for (const ch of key(name)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
   return COLORS[x % COLORS.length];
 }
+const displayName = (n) => (isAnyone(n) ? ANYONE : personByName(n)?.name ?? (n ?? "").trim());
 const avatarOf = (name) => (isAnyone(name) ? "🎲" : personByName(name)?.avatar ?? null);
 
 async function loadPeople() {
@@ -137,7 +137,7 @@ function avatar(p, size = "") {
 function nameTag(name, withAvatar = true) {
   return h("span", { class: "name-tag", style: `--pc:${colorOf(name)}` },
     withAvatar ? h("span", { class: "nt-av", "aria-hidden": "true", text: avatarOf(name) ?? "" }) : null,
-    h("span", { text: name.trim() }));
+    h("span", { text: displayName(name) }));
 }
 function nameTags(names) {
   const out = [];
@@ -169,17 +169,34 @@ function openProfile({ welcome = false } = {}) {
   function render() {
     $preview.replaceChildren(avatar({ ...me, ...look }, "xl"),
       h("div", { class: "profile-name", style: `--pc:${look.color}`, text: $nameField.value.trim() || me.name }));
-    $avatars.replaceChildren(...AVATARS.map((a) => h("button", {
-      class: `pick ${a === look.avatar ? "on" : ""}`, type: "button", "aria-label": `Avatar ${a}`,
-      "aria-pressed": String(a === look.avatar), onclick: () => { look.avatar = a; render(); },
-    }, a)));
-    const taken = new Set(people.filter((p) => p.id !== me.id).map((p) => p.color));
-    $colors.replaceChildren(...COLORS.map((c) => h("button", {
-      class: `swatch ${c === look.color ? "on" : ""} ${taken.has(c) ? "taken" : ""}`, type: "button",
-      style: `--pc:${c}`, "aria-label": `Colour ${c}${taken.has(c) ? " (someone else has this)" : ""}`,
-      "aria-pressed": String(c === look.color), onclick: () => { look.color = c; render(); },
-    })));
+    // Someone else's avatar or colour can't be picked: say whose it is instead.
+    const others = people.filter((p) => p.id !== me.id);
+    const avOwner = new Map(others.map((p) => [p.avatar, p]));
+    const colOwner = new Map(others.map((p) => [p.color, p]));
+    $avatars.replaceChildren(...AVATARS.map((a) => {
+      const owner = avOwner.get(a);
+      return h("button", {
+        class: `pick ${a === look.avatar ? "on" : ""} ${owner ? "taken" : ""}`, type: "button",
+        "aria-label": owner ? `Avatar ${a}, already taken by ${owner.name}` : `Avatar ${a}`,
+        title: owner ? `Already taken by ${owner.name}` : null, "aria-disabled": owner ? "true" : null,
+        "aria-pressed": String(a === look.avatar),
+        onclick: () => { if (owner) return note($avNote, owner); look.avatar = a; $avNote.textContent = ""; render(); },
+      }, a);
+    }));
+    $colors.replaceChildren(...COLORS.map((c) => {
+      const owner = colOwner.get(c);
+      return h("button", {
+        class: `swatch ${c === look.color ? "on" : ""} ${owner ? "taken" : ""}`, type: "button", style: `--pc:${c}`,
+        "aria-label": owner ? `Colour already taken by ${owner.name}` : `Colour ${c}`,
+        title: owner ? `Already taken by ${owner.name}` : null, "aria-disabled": owner ? "true" : null,
+        "aria-pressed": String(c === look.color),
+        onclick: () => { if (owner) return note($colNote, owner); look.color = c; $colNote.textContent = ""; render(); },
+      }, owner ? h("span", { class: "sw-av", "aria-hidden": "true", text: owner.avatar }) : null);
+    }));
   }
+  const $avNote = h("p", { class: "taken-note", "aria-live": "polite" });
+  const $colNote = h("p", { class: "taken-note", "aria-live": "polite" });
+  const note = ($el, owner) => { $el.replaceChildren("Already taken by ", nameTag(owner.name)); };
   const close = () => $overlay.remove();
   async function save() {
     const newName = $nameField.value.replace(/\s+/g, " ").trim();
@@ -189,7 +206,10 @@ function openProfile({ welcome = false } = {}) {
     }
     if (look.color !== me.color || look.avatar !== me.avatar) {
       const { data, error } = await db.rpc("set_person_look", { p_id: me.id, p_color: look.color, p_avatar: look.avatar });
-      if (error || !data?.[0]) return toast("Couldn't save that. Try again.");
+      if (error || !data?.[0]) {
+        if (/taken/.test(error?.message ?? "")) { await loadPeople(); render(); return toast("Someone just took that. Pick another."); }
+        return toast("Couldn't save that. Try again.");
+      }
       Object.assign(me, data[0]);
       people = people.map((p) => (p.id === me.id ? me : p));
       renderMe();
@@ -204,8 +224,8 @@ function openProfile({ welcome = false } = {}) {
     welcome ? h("p", { class: "muted", text: "Here's your avatar and colour. Change them if you like." }) : null,
     $preview,
     h("p", { class: "label", text: "Name" }), $nameField,
-    h("p", { class: "label", text: "Avatar" }), $avatars,
-    h("p", { class: "label", text: "Colour" }), $colors,
+    h("p", { class: "label", text: "Avatar" }), $avatars, $avNote,
+    h("p", { class: "label", text: "Colour" }), $colors, $colNote,
     h("div", { class: "row wrap profile-actions" },
       h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save"),
       welcome ? null : h("button", { class: "btn btn-ghost", type: "button", onclick: () => {
@@ -690,7 +710,7 @@ async function viewParty(partyId) {
   function addOther() {
     const v = $other.value.replace(/,/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
     $other.value = "";
-    if (v && !isAnyone(v) && !picked.some((x) => sameName(x, v)) && picked.length < 10) picked.push(v);
+    if (v && !isAnyone(v) && !picked.some((x) => sameName(x, v)) && picked.length < 10) picked.push(personByName(v)?.name ?? v);
     renderPicker();
     $other.focus();
   }
@@ -760,7 +780,7 @@ async function viewParty(partyId) {
   // Song roulette: everyone at the party, all the songs.
   const everyone = () => {
     const m = new Map();
-    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) if (!isAnyone(n)) m.set(n.trim().toLowerCase(), n.trim());
+    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) if (!isAnyone(n)) m.set(key(n), displayName(n));
     return [...m.values()].sort((a, b) => a.localeCompare(b));
   };
   const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf });
