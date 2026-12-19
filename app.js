@@ -674,6 +674,41 @@ async function viewParty(partyId) {
       $count,
       $openSpotify));
 
+  // --- guest list: who's at this party ---
+  let guestIds = new Set();
+  const canManageGuests = () => isHost || isOwner();
+  const guests = () => people.filter((p) => guestIds.has(p.id) && (isOwner() || !isTestName(p.name) || p.id === me?.id));
+  const amGuest = () => !!me && guestIds.has(me.id);
+  async function setGuest(person, here) {
+    const { error } = await db.rpc("set_guest", { p_party: partyId, p_person: person.id, p_here: here });
+    if (error) { toast("That didn't work. Try again."); return false; }
+    if (here) guestIds.add(person.id); else guestIds.delete(person.id);
+    renderGuests(); renderPicker(); renderJoin();
+    return true;
+  }
+  const $guests = h("section", { class: "card guests-card" });
+  function renderGuests() {
+    const list = guests().sort((a, b) => a.name.localeCompare(b.name));
+    const addable = people.filter((p) => !guestIds.has(p.id) && (isOwner() || !isTestName(p.name)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const $add = canManageGuests() && addable.length ? h("select", {
+      class: "field field-sm guest-add", "aria-label": "Add someone to this party",
+      onchange: async (e) => { const p = people.find((x) => x.id === Number(e.target.value)); if (p) await setGuest(p, true); },
+    }, h("option", { value: "", text: "＋ Add someone…" }), addable.map((p) => h("option", { value: String(p.id), text: `${p.avatar} ${p.name}` }))) : null;
+    $guests.replaceChildren(
+      h("div", { class: "row list-head" }, h("h2", { text: "Who's here" }), h("span", { class: "pill", text: String(list.length) })),
+      list.length ? h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
+        avatar(p, "sm"), h("span", { class: "guest-name", text: p.name }),
+        canManageGuests() || p.id === me?.id ? h("button", {
+          class: "chip-x", type: "button", "aria-label": p.id === me?.id ? "Leave this party" : `Remove ${p.name}`,
+          title: p.id === me?.id ? "Leave" : "Remove", onclick: () => setGuest(p, false),
+        }, "×") : null)))
+        : h("p", { class: "muted small", text: "No one yet." }),
+      h("div", { class: "row wrap guest-actions" },
+        me && !amGuest() ? h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join this party") : null,
+        $add));
+  }
+
   let hostPanel = null;
   let $syncBtn = null;
   if (isHost) {
@@ -709,6 +744,13 @@ async function viewParty(partyId) {
 
   // --- right column: add songs ---
   const myName = () => me?.name ?? "";
+  const $join = h("div", { class: "join-banner", hidden: true });
+  function renderJoin() {
+    $join.hidden = !me || amGuest();
+    if ($join.hidden) return;
+    $join.replaceChildren(h("span", { text: "Are you at this party?" }),
+      h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join"));
+  }
   // Who sings? Me (default), Anyone, or pick people / type a name.
   let singMode = "me";
   let picked = [];
@@ -729,6 +771,10 @@ async function viewParty(partyId) {
     renderPicker();
     $other.focus();
   }
+  const $otherList = h("datalist", { id: "other-people" });
+  $other.setAttribute("list", "other-people");
+  $other.addEventListener("focus", () => $otherList.replaceChildren(
+    ...visiblePeople().filter((p) => !guestIds.has(p.id)).map((p) => h("option", { value: p.name }))));
   $other.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } });
   function renderPicker() {
     const modes = [["me", "Me"], ["anyone", "🎲 Anyone"], ["pick", singMode === "pick" ? "Someone else ▴" : "Someone else ▾"]];
@@ -737,8 +783,9 @@ async function viewParty(partyId) {
         onclick: () => { singMode = m; renderPicker(); if (m === "pick" && !people.length) $other.focus(); } }, label)));
     const head = h("div", { class: "row picker-head" }, h("span", { class: "label", text: "Who sings?" }), seg);
     if (singMode !== "pick") return $picker.replaceChildren(head);
-    // Everyone registered, plus typed names not registered yet. Me first, for duets.
-    const names = [...visiblePeople().map((p) => p.name)];
+    // This party's guests, plus typed names. Me first, for duets.
+    const names = guests().map((p) => p.name);
+    if (me && !names.some((x) => sameName(x, me.name))) names.push(me.name);
     for (const n of picked) if (!names.some((x) => sameName(x, n))) names.push(n);
     names.sort((a, b) => (sameName(b, myName()) - sameName(a, myName())) || a.localeCompare(b));
     $picker.replaceChildren(head, h("div", { class: "pick-panel" },
@@ -750,7 +797,8 @@ async function viewParty(partyId) {
       })),
       h("div", { class: "row pick-other" }, $other,
         h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: addOther }, "Add")),
-      h("p", { class: "hint muted", text: "Tap more than one for a duet." })));
+      h("p", { class: "hint muted", text: "Tap more than one for a duet. Typing a name adds them to this party." }),
+      $otherList));
   }
 
   const $search = h("input", {
@@ -765,6 +813,7 @@ async function viewParty(partyId) {
   const addCard = h("section", { class: "card" },
     h("h2", { class: "big", text: "Add your songs" }),
     h("p", { class: "muted", text: "No account needed. Find a song, tap +." }),
+    $join,
     $picker,
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
     $results, $classics);
@@ -787,17 +836,13 @@ async function viewParty(partyId) {
     $list, $deleted);
 
   $app.replaceChildren(h("div", { class: "layout" },
-    h("div", { class: "col-left" }, partyCard, hostPanel),
+    h("div", { class: "col-left" }, partyCard, $guests, hostPanel),
     h("div", { class: "col-right" }, addCard, listCard)));
 
   // --- behaviour ---
 
   // Song roulette: everyone at the party, all the songs.
-  const everyone = () => {
-    const m = new Map();
-    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) if (!isAnyone(n)) m.set(key(n), displayName(n));
-    return [...m.values()].sort((a, b) => a.localeCompare(b));
-  };
+  const everyone = () => guests().map((p) => p.name).sort((a, b) => a.localeCompare(b));
   const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf });
 
   function copy(text, msg) {
@@ -883,7 +928,12 @@ async function viewParty(partyId) {
       return toast("Couldn't add that. Try again.");
     }
     // New singer names join the "Who are you?" list with their own colour.
-    for (const n of assigned) if (!isAnyone(n) && !personByName(n)) registerPerson(n).catch(() => {});
+    // Whoever adds or sings a song joins the party's guest list (new names get registered first).
+    const joiners = [name, ...assigned.filter((n) => !isAnyone(n))];
+    Promise.all(joiners.map(async (n) => {
+      const p = personByName(n) ?? await registerPerson(n).catch(() => null);
+      if (p && !guestIds.has(p.id)) await db.rpc("set_guest", { p_party: partyId, p_person: p.id, p_here: true });
+    })).then(() => refresh());
     toast(singMode === "anyone" ? `Added ${track.title} for anyone 🎤`
       : assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
     singMode = "me";
@@ -1005,9 +1055,11 @@ async function viewParty(partyId) {
   }
 
   async function refresh() {
-    const { data, error } = await db.from("songs")
-      .select("*")
-      .eq("party_id", partyId).order("created_at").order("id");
+    const [{ data, error }, { data: g }] = await Promise.all([
+      db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
+      db.from("party_guests").select("person_id").eq("party_id", partyId),
+    ]);
+    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderPicker(); }
     if (!error) {
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
@@ -1036,13 +1088,14 @@ async function viewParty(partyId) {
     }
   }
 
-  onPeopleChange = () => { renderPicker(); renderList(); refresh(); };
+  onPeopleChange = () => { renderPicker(); renderGuests(); renderList(); refresh(); };
   renderPicker();
   await refresh();
   loadClassics().then((t) => { classics = t; renderResults(); });
 
   // Live updates from everyone else.
   db.channel(`party-${partyId}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "party_guests" }, refresh)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
