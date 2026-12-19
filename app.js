@@ -406,6 +406,7 @@ async function viewParty(partyId) {
     if (!confirmRemove(song)) return;
     const { error } = await db.rpc("remove_song", { p_song_id: song.id, p_host_key: hostKey });
     if (error) return toast("Couldn't remove that.");
+    toast(`Removed ${song.title}`);
     await refresh();
   }
   // Two taps to remove, no pop-up dialog.
