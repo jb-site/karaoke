@@ -81,16 +81,20 @@ let me = null;
 const key = (n) => (n ?? "").trim().toLowerCase();
 const personByName = (n) => people.find((p) => key(p.name) === key(n));
 const isOwner = () => !!me && key(me.name) === key(OWNER);
+// A song for "Anyone" stores this as its only singer.
+const ANYONE = "Anyone";
+const isAnyone = (n) => key(n) === key(ANYONE);
 
 // Unregistered names still get a steady colour, picked from the name.
 function colorOf(name) {
+  if (isAnyone(name)) return "#9a9ab0";
   const p = personByName(name);
   if (p) return p.color;
   let x = 0;
   for (const ch of key(name)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
   return COLORS[x % COLORS.length];
 }
-const avatarOf = (name) => personByName(name)?.avatar ?? null;
+const avatarOf = (name) => (isAnyone(name) ? "🎲" : personByName(name)?.avatar ?? null);
 
 async function loadPeople() {
   const { data, error } = await db.from("people").select("id, name, color, avatar").order("name");
@@ -216,6 +220,7 @@ function viewWhoAreYou() {
       e.preventDefault();
       const name = input.value.replace(/\s+/g, " ").trim();
       if (!name) return;
+      if (isAnyone(name)) return toast("Pick a real name");
       const existing = personByName(name);
       if (existing) return choose(existing);
       btn.disabled = true;
@@ -598,38 +603,49 @@ async function viewParty(partyId) {
 
   // --- right column: add songs ---
   const myName = () => me?.name ?? "";
-  const $whoami = h("div", { class: "whoami" });
-  function renderWhoami() {
-    $whoami.replaceChildren(h("span", { class: "muted", text: "Adding as " }), nameTag(myName()),
-      h("button", { class: "linkish", type: "button", onclick: () => openProfile() }, "change"));
-  }
-  // "Who would you like to sing this?" — optional, any number of people.
-  let singers = [];
-  const $chips = h("div", { class: "chips" });
-  const $people = h("datalist", { id: "people-list" });
-  const $singerInput = h("input", {
-    class: "chip-input", placeholder: "Type a name, press Enter", list: "people-list",
-    maxlength: "40", enterkeyhint: "done", autocomplete: "off", "aria-label": "Add a singer",
+  // Who sings? Me (default), Anyone, or pick people / type a name.
+  let singMode = "me";
+  let picked = [];
+  const $picker = h("div", { class: "picker" });
+  const $other = h("input", {
+    class: "field field-sm", placeholder: "Someone else's name", maxlength: "40",
+    enterkeyhint: "done", autocomplete: "off", "aria-label": "Type a singer's name",
   });
-  function renderChips() {
-    $chips.replaceChildren(...singers.map((n, i) => h("span", { class: "chip", style: `--pc:${colorOf(n)}` },
-      nameTag(n),
-      h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${n}`, onclick: () => { singers.splice(i, 1); renderChips(); } }, "×"))));
-    $singerInput.placeholder = singers.length ? "Add another" : "Type a name, press Enter";
+  const togglePick = (n) => {
+    const i = picked.findIndex((x) => sameName(x, n));
+    if (i >= 0) picked.splice(i, 1); else if (picked.length < 10) picked.push(n);
+    renderPicker();
+  };
+  function addOther() {
+    const v = $other.value.replace(/,/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    $other.value = "";
+    if (v && !isAnyone(v) && !picked.some((x) => sameName(x, v)) && picked.length < 10) picked.push(v);
+    renderPicker();
+    $other.focus();
   }
-  function commitSinger() {
-    const v = $singerInput.value.replace(/,/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
-    $singerInput.value = "";
-    if (v && singers.length < 10 && !singers.some((n) => sameName(n, v))) singers.push(v);
-    renderChips();
+  $other.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } });
+  function renderPicker() {
+    const modes = [["me", "Me"], ["anyone", "🎲 Anyone"], ["pick", singMode === "pick" ? "Someone else ▴" : "Someone else ▾"]];
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "Who sings?" }, modes.map(([m, label]) =>
+      h("button", { class: `seg-btn ${singMode === m ? "on" : ""}`, type: "button", "aria-pressed": String(singMode === m),
+        onclick: () => { singMode = m; renderPicker(); if (m === "pick" && !people.length) $other.focus(); } }, label)));
+    const head = h("div", { class: "row picker-head" }, h("span", { class: "label", text: "Who sings?" }), seg);
+    if (singMode !== "pick") return $picker.replaceChildren(head);
+    // Everyone registered, plus typed names not registered yet. Me first, for duets.
+    const names = [...people.map((p) => p.name)];
+    for (const n of picked) if (!names.some((x) => sameName(x, n))) names.push(n);
+    names.sort((a, b) => (sameName(b, myName()) - sameName(a, myName())) || a.localeCompare(b));
+    $picker.replaceChildren(head, h("div", { class: "pick-panel" },
+      h("div", { class: "pick-people" }, names.map((n) => {
+        const on = picked.some((x) => sameName(x, n));
+        return h("button", { class: `person-chip ${on ? "on" : ""}`, type: "button", style: `--pc:${colorOf(n)}`,
+          "aria-pressed": String(on), onclick: () => togglePick(n) },
+          h("span", { "aria-hidden": "true", text: avatarOf(n) ?? "＋" }), h("span", { text: sameName(n, myName()) ? `${n} (me)` : n }));
+      })),
+      h("div", { class: "row pick-other" }, $other,
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: addOther }, "Add")),
+      h("p", { class: "hint muted", text: "Tap more than one for a duet." })));
   }
-  $singerInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commitSinger(); }
-    else if (e.key === "Backspace" && !$singerInput.value && singers.length) { singers.pop(); renderChips(); }
-  });
-  $singerInput.addEventListener("change", commitSinger);
-  const $singerField = h("div", { class: "chip-field", onclick: (e) => { if (e.target === e.currentTarget || e.target === $chips) $singerInput.focus(); } },
-    $chips, $singerInput, $people);
 
   const $search = h("input", {
     class: "field search", type: "search", placeholder: "Song or artist", autocomplete: "off",
@@ -643,10 +659,7 @@ async function viewParty(partyId) {
   const addCard = h("section", { class: "card" },
     h("h2", { class: "big", text: "Add your songs" }),
     h("p", { class: "muted", text: "No account needed. Find a song, tap +." }),
-    $whoami,
-    h("label", { class: "label" }, "Who would you like to sing this? ", h("span", { class: "muted", text: "(optional)" })),
-    $singerField,
-    h("p", { class: "hint muted", text: "Leave it empty if you're singing. Add more than one name for a duet." }),
+    $picker,
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
     $results, $classics);
 
@@ -676,7 +689,7 @@ async function viewParty(partyId) {
   // Song roulette: everyone at the party, all the songs.
   const everyone = () => {
     const m = new Map();
-    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) m.set(n.trim().toLowerCase(), n.trim());
+    for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) if (!isAnyone(n)) m.set(n.trim().toLowerCase(), n.trim());
     return [...m.values()].sort((a, b) => a.localeCompare(b));
   };
   const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf });
@@ -744,9 +757,11 @@ async function viewParty(partyId) {
     const binned = deleted.find((s) => s.track_id === track.id);
     if (binned) return restoreSong(binned);
     if (!name) return viewWhoAreYou();
-    if ($singerInput.value.trim()) commitSinger();
-    // Only you singing? Store nothing, so it falls back to the person who added it.
-    const assigned = singers.length === 1 && sameName(singers[0], name) ? [] : [...singers];
+    if (singMode === "pick" && $other.value.trim()) addOther();
+    if (singMode === "pick" && !picked.length) return toast("Tap who sings, or choose Me");
+    // Just you singing? Store nothing, so it falls back to the person who added it.
+    const assigned = singMode === "anyone" ? [ANYONE]
+      : singMode === "pick" && !(picked.length === 1 && sameName(picked[0], name)) ? [...picked] : [];
     btn.disabled = true;
     // Don't hold the guest up for long: an unmatched song gets another try when the playlist syncs.
     const spotifyId = await Promise.race([matchSpotify(track), new Promise((r) => setTimeout(() => r(null), 4000))]);
@@ -762,10 +777,12 @@ async function viewParty(partyId) {
       return toast("Couldn't add that. Try again.");
     }
     // New singer names join the "Who are you?" list with their own colour.
-    for (const n of assigned) if (!personByName(n)) registerPerson(n).catch(() => {});
-    toast(assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
-    singers = [];
-    renderChips();
+    for (const n of assigned) if (!isAnyone(n) && !personByName(n)) registerPerson(n).catch(() => {});
+    toast(singMode === "anyone" ? `Added ${track.title} for anyone 🎤`
+      : assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
+    singMode = "me";
+    picked = [];
+    renderPicker();
     await refresh();
   }
 
@@ -865,10 +882,6 @@ async function viewParty(partyId) {
     $deletedSummary.textContent = `Deleted (${deleted.length})`;
     $deletedList.replaceChildren(...deleted.map(deletedRow));
 
-    // Name suggestions for the singer box: everyone already at the party.
-    const names = new Map(people.map((p) => [key(p.name), p.name]));
-    for (const s of songs) for (const n of [s.requested_by, ...(s.singers ?? [])]) names.set(key(n), n.trim());
-    $people.replaceChildren(...[...names.values()].sort().map((n) => h("option", { value: n })));
 
     const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
     $collage.className = `collage n${Math.min(imgs.length, 4) === 3 ? 2 : Math.min(imgs.length, 4)}`;
@@ -917,8 +930,8 @@ async function viewParty(partyId) {
     }
   }
 
-  onPeopleChange = () => { renderWhoami(); renderChips(); renderList(); };
-  renderWhoami();
+  onPeopleChange = () => { renderPicker(); renderList(); };
+  renderPicker();
   await refresh();
   loadClassics().then((t) => { classics = t; renderResults(); });
 
