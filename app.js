@@ -68,6 +68,181 @@ if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY) {
 
 const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 
+// ---------- people: who you are, your colour and avatar ----------
+
+const OWNER = "Jon";
+const COLORS = ["#ffcc33","#a78bfa","#22d3ee","#fb7185","#4ade80","#fb923c","#60a5fa","#f472b6",
+  "#facc15","#2dd4bf","#c084fc","#f87171","#a3e635","#38bdf8","#fbbf24","#e879f9"];
+const AVATARS = ["🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬",
+  "🐱","🐶","🐰","🐻","🐲","👽","🤖","👻","🎸","🎷","🥁","🎺","🌟","🔥","🌈","🍕"];
+
+let people = [];
+let me = null;
+const key = (n) => (n ?? "").trim().toLowerCase();
+const personByName = (n) => people.find((p) => key(p.name) === key(n));
+const isOwner = () => !!me && key(me.name) === key(OWNER);
+
+// Unregistered names still get a steady colour, picked from the name.
+function colorOf(name) {
+  const p = personByName(name);
+  if (p) return p.color;
+  let x = 0;
+  for (const ch of key(name)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
+  return COLORS[x % COLORS.length];
+}
+const avatarOf = (name) => personByName(name)?.avatar ?? null;
+
+async function loadPeople() {
+  const { data, error } = await db.from("people").select("id, name, color, avatar").order("name");
+  if (error) return;
+  people = data;
+  const meId = store.get("meId");
+  me = people.find((p) => p.id === meId) ?? null;
+  if (!me && meId != null) store.del("meId");
+  renderMe();
+}
+
+async function registerPerson(name) {
+  const { data, error } = await db.rpc("get_or_create_person", { p_name: name });
+  if (error || !data?.[0]) throw error ?? new Error("no person");
+  const p = data[0];
+  people = [...people.filter((x) => x.id !== p.id), p].sort((a, b) => a.name.localeCompare(b.name));
+  return p;
+}
+
+function signIn(p) {
+  me = p;
+  store.set("meId", p.id);
+  store.set("myName", p.name);
+  renderMe();
+}
+
+// Round avatar badge in the person's colour.
+function avatar(p, size = "") {
+  const name = typeof p === "string" ? p : p.name;
+  const em = typeof p === "string" ? avatarOf(p) : p.avatar;
+  const color = typeof p === "string" ? colorOf(p) : p.color;
+  return h("span", { class: `avatar ${size}`, style: `--pc:${color}`, "aria-hidden": "true" },
+    em ?? name.trim().charAt(0).toUpperCase());
+}
+
+// A name label in that person's colour, with their avatar.
+function nameTag(name, withAvatar = true) {
+  return h("span", { class: "name-tag", style: `--pc:${colorOf(name)}` },
+    withAvatar ? h("span", { class: "nt-av", "aria-hidden": "true", text: avatarOf(name) ?? "" }) : null,
+    h("span", { text: name.trim() }));
+}
+function nameTags(names) {
+  const out = [];
+  names.forEach((n, i) => {
+    if (i) out.push(i === names.length - 1 ? " & " : ", ");
+    out.push(nameTag(n));
+  });
+  return out;
+}
+
+const $me = document.getElementById("me");
+function renderMe() {
+  if (!$me) return;
+  if (!me) { $me.replaceChildren(); return; }
+  $me.replaceChildren(h("button", { class: "me-btn", type: "button", "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
+    avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
+    isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null));
+}
+
+// Change avatar and colour, or switch to someone else.
+function openProfile({ welcome = false } = {}) {
+  if (!me) return;
+  let look = { color: me.color, avatar: me.avatar };
+  const $preview = h("div", { class: "profile-preview" });
+  const $avatars = h("div", { class: "pick-grid" });
+  const $colors = h("div", { class: "pick-grid colors" });
+  function render() {
+    $preview.replaceChildren(avatar({ ...me, ...look }, "xl"),
+      h("div", { class: "profile-name", style: `--pc:${look.color}`, text: me.name }));
+    $avatars.replaceChildren(...AVATARS.map((a) => h("button", {
+      class: `pick ${a === look.avatar ? "on" : ""}`, type: "button", "aria-label": `Avatar ${a}`,
+      "aria-pressed": String(a === look.avatar), onclick: () => { look.avatar = a; render(); },
+    }, a)));
+    const taken = new Set(people.filter((p) => p.id !== me.id).map((p) => p.color));
+    $colors.replaceChildren(...COLORS.map((c) => h("button", {
+      class: `swatch ${c === look.color ? "on" : ""} ${taken.has(c) ? "taken" : ""}`, type: "button",
+      style: `--pc:${c}`, "aria-label": `Colour ${c}${taken.has(c) ? " (someone else has this)" : ""}`,
+      "aria-pressed": String(c === look.color), onclick: () => { look.color = c; render(); },
+    })));
+  }
+  const close = () => $overlay.remove();
+  async function save() {
+    if (look.color !== me.color || look.avatar !== me.avatar) {
+      const { data, error } = await db.rpc("set_person_look", { p_id: me.id, p_color: look.color, p_avatar: look.avatar });
+      if (error || !data?.[0]) return toast("Couldn't save that. Try again.");
+      Object.assign(me, data[0]);
+      people = people.map((p) => (p.id === me.id ? me : p));
+      renderMe();
+      onPeopleChange();
+    }
+    close();
+  }
+  const $box = h("div", { class: "card profile", role: "dialog", "aria-label": "Your avatar" },
+    h("div", { class: "row r-top" },
+      h("p", { class: "eyebrow", text: welcome ? `Welcome, ${me.name}` : "You" }),
+      h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: save }, "✕")),
+    welcome ? h("p", { class: "muted", text: "Here's your avatar and colour. Change them if you like." }) : null,
+    $preview,
+    h("p", { class: "label", text: "Avatar" }), $avatars,
+    h("p", { class: "label", text: "Colour" }), $colors,
+    h("div", { class: "row wrap profile-actions" },
+      h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save"),
+      welcome ? null : h("button", { class: "btn btn-ghost", type: "button", onclick: () => {
+        store.del("meId"); location.reload();
+      } }, "I'm not " + me.name)));
+  const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) save(); } }, $box);
+  render();
+  document.body.append($overlay);
+}
+
+// Hook for the current view to repaint names when someone changes colour.
+let onPeopleChange = () => {};
+
+// First thing on the site: say who you are.
+function viewWhoAreYou() {
+  onPeopleChange = () => {};
+  document.title = "Who are you? · Karaoke Night";
+  const input = h("input", { class: "field", placeholder: "Your name", maxlength: "40", autocomplete: "given-name", required: true });
+  const btn = h("button", { class: "btn btn-accent", type: "submit" }, "That's me");
+  const form = h("form", {
+    class: "row new-person",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const name = input.value.replace(/\s+/g, " ").trim();
+      if (!name) return;
+      const existing = personByName(name);
+      if (existing) return choose(existing);
+      btn.disabled = true;
+      try {
+        const p = await registerPerson(name);
+        signIn(p);
+        route();
+        openProfile({ welcome: true });
+      } catch { toast("Couldn't save your name. Try again."); }
+      btn.disabled = false;
+    },
+  }, input, btn);
+  const choose = (p) => { signIn(p); route(); };
+  const sorted = [...people].sort((a, b) =>
+    (key(b.name) === key(OWNER)) - (key(a.name) === key(OWNER)) || a.name.localeCompare(b.name));
+  $app.replaceChildren(h("section", { class: "card narrow who" },
+    h("p", { class: "eyebrow", text: "Karaoke Night" }),
+    h("h1", { text: "Who are you?" }),
+    sorted.length ? h("p", { class: "muted", text: "Tap your name." }) : null,
+    sorted.length ? h("div", { class: "people-grid" }, sorted.map((p) => h("button", {
+      class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
+    }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name })))) : null,
+    h("label", { class: "label", text: sorted.length ? "New here? Add your name" : "Your name" }),
+    form));
+  if (!sorted.length) input.focus();
+}
+
 // ---------- Search (via Supabase functions) ----------
 // Guests search Apple Music, so every song can be played (and sung) there.
 // Each song is also matched to Spotify, so the Spotify playlist keeps working.
@@ -240,6 +415,8 @@ async function syncPlaylist(party, songs, hostKey) {
 // ---------- views ----------
 
 function viewLanding() {
+  onPeopleChange = () => {};
+  document.title = "Karaoke Night";
   const input = h("input", { class: "field", placeholder: "e.g. Jon's Christmas karaoke", maxlength: "80", required: true });
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
   const form = h("form", {
@@ -286,7 +463,8 @@ async function renderPartyList($box) {
   function row(p) {
     const songs = Number(p.song_count);
     const meta = `${songs === 1 ? "1 song" : `${songs} songs`} · ${fmtDate(p.created_at)}`;
-    const nameLink = h("a", { class: "p-name", href: `./?p=${p.id}#host=${p.host_key}`, text: p.name });
+    const href = isOwner() ? `./?p=${p.id}#host=${p.host_key}` : `./?p=${p.id}`;
+    const nameLink = h("a", { class: "p-name", href, text: p.name });
     const main = h("div", { class: "track-text" }, nameLink, h("div", { class: "t-meta", text: meta }));
     const $row = h("div", { class: "party-row" }, main);
 
@@ -311,7 +489,8 @@ async function renderPartyList($box) {
 
     let armed = false;
     const actions = h("div", { class: "row party-actions" },
-      ...(p.archived ? [
+      ...(!isOwner() ? [h("a", { class: "btn btn-accent btn-sm", href }, "Open")]
+      : p.archived ? [
         h("button", { class: "btn btn-ghost btn-sm", onclick: () => act("archive_party", { p_party: p.id, p_archived: false }, "Restored") }, "Restore"),
         h("button", {
           class: "btn btn-ghost btn-sm btn-danger",
@@ -321,7 +500,7 @@ async function renderPartyList($box) {
           },
         }, "Delete"),
       ] : [
-        h("a", { class: "btn btn-accent btn-sm", href: `./?p=${p.id}#host=${p.host_key}` }, "Open"),
+        h("a", { class: "btn btn-accent btn-sm", href }, "Open"),
         h("button", { class: "btn btn-ghost btn-sm", onclick: startRename }, "Rename"),
         h("button", { class: "btn btn-ghost btn-sm", onclick: () => act("archive_party", { p_party: p.id, p_archived: true }, "Archived") }, "Archive"),
       ]));
@@ -333,7 +512,7 @@ async function renderPartyList($box) {
     h("section", { class: "card narrow party-list" },
       h("h2", { class: "big", text: "Parties" }),
       active.length ? h("div", { class: "party-rows" }, active.map(row)) : h("p", { class: "muted", text: "No active parties." }),
-      archived.length ? h("details", { class: "archived" },
+      archived.length && isOwner() ? h("details", { class: "archived" },
         h("summary", { text: `Archived (${archived.length})` }),
         h("div", { class: "party-rows" }, archived.map(row))) : null));
 }
@@ -343,6 +522,11 @@ async function viewParty(partyId) {
   const hashKey = new URLSearchParams(location.hash.slice(1)).get("host");
   if (hashKey) store.set(`host:${partyId}`, hashKey);
   let hostKey = store.get(`host:${partyId}`);
+  // The owner gets host powers at every party, no link needed.
+  if (!hostKey && isOwner()) {
+    const { data } = await db.rpc("list_parties");
+    hostKey = data?.find((x) => x.id === partyId)?.host_key ?? null;
+  }
 
   const [{ data: party, error: pErr }, hostCheck] = await Promise.all([
     db.from("parties").select("id, name, spotify_playlist_id").eq("id", partyId).maybeSingle(),
@@ -413,11 +597,12 @@ async function viewParty(partyId) {
   }
 
   // --- right column: add songs ---
-  const $name = h("input", {
-    class: "field", placeholder: "e.g. Maya", maxlength: "40", autocomplete: "given-name",
-    value: store.get("myName") ?? "",
-    oninput: (e) => { store.set("myName", e.target.value); renderListSoon(); },
-  });
+  const myName = () => me?.name ?? "";
+  const $whoami = h("div", { class: "whoami" });
+  function renderWhoami() {
+    $whoami.replaceChildren(h("span", { class: "muted", text: "Adding as " }), nameTag(myName()),
+      h("button", { class: "linkish", type: "button", onclick: () => openProfile() }, "change"));
+  }
   // "Who would you like to sing this?" — optional, any number of people.
   let singers = [];
   const $chips = h("div", { class: "chips" });
@@ -427,8 +612,8 @@ async function viewParty(partyId) {
     maxlength: "40", enterkeyhint: "done", autocomplete: "off", "aria-label": "Add a singer",
   });
   function renderChips() {
-    $chips.replaceChildren(...singers.map((n, i) => h("span", { class: "chip" },
-      h("span", { text: n }),
+    $chips.replaceChildren(...singers.map((n, i) => h("span", { class: "chip", style: `--pc:${colorOf(n)}` },
+      nameTag(n),
       h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${n}`, onclick: () => { singers.splice(i, 1); renderChips(); } }, "×"))));
     $singerInput.placeholder = singers.length ? "Add another" : "Type a name, press Enter";
   }
@@ -457,8 +642,8 @@ async function viewParty(partyId) {
 
   const addCard = h("section", { class: "card" },
     h("h2", { class: "big", text: "Add your songs" }),
-    h("p", { class: "muted", text: "No account needed. Pop your name in, find a song, tap +." }),
-    h("label", { class: "label", text: "Your name" }), $name,
+    h("p", { class: "muted", text: "No account needed. Find a song, tap +." }),
+    $whoami,
     h("label", { class: "label" }, "Who would you like to sing this? ", h("span", { class: "muted", text: "(optional)" })),
     $singerField,
     h("p", { class: "hint muted", text: "Leave it empty if you're singing. Add more than one name for a duet." }),
@@ -494,7 +679,7 @@ async function viewParty(partyId) {
     for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) m.set(n.trim().toLowerCase(), n.trim());
     return [...m.values()].sort((a, b) => a.localeCompare(b));
   };
-  const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast });
+  const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf });
 
   function copy(text, msg) {
     navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
@@ -553,12 +738,12 @@ async function viewParty(partyId) {
   $search.addEventListener("input", () => runSearch($search.value.trim()));
 
   async function addSong(track, btn) {
-    const name = $name.value.trim();
+    const name = myName();
     const existing = onList(track.id);
     if (existing) return toast(`Already on the list, picked by ${existing.requested_by}`);
     const binned = deleted.find((s) => s.track_id === track.id);
     if (binned) return restoreSong(binned);
-    if (!name) { $name.focus(); $name.classList.add("shake"); setTimeout(() => $name.classList.remove("shake"), 500); return toast("Add your name first"); }
+    if (!name) return viewWhoAreYou();
     if ($singerInput.value.trim()) commitSinger();
     // Only you singing? Store nothing, so it falls back to the person who added it.
     const assigned = singers.length === 1 && sameName(singers[0], name) ? [] : [...singers];
@@ -576,6 +761,8 @@ async function viewParty(partyId) {
       if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
       return toast("Couldn't add that. Try again.");
     }
+    // New singer names join the "Who are you?" list with their own colour.
+    for (const n of assigned) if (!personByName(n)) registerPerson(n).catch(() => {});
     toast(assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
     singers = [];
     renderChips();
@@ -585,15 +772,15 @@ async function viewParty(partyId) {
   // Who can delete: the person who added it, anyone singing it, or the host.
   // Deleted songs go to a "Deleted" section where anyone can bring them back.
   const canDelete = (s) => {
-    if (isHost) return true;
-    const me = $name.value.trim();
-    return !!me && [s.requested_by, ...singersOf(s)].some((n) => sameName(n, me));
+    if (isHost || isOwner()) return true;
+    const mine = myName();
+    return !!mine && [s.requested_by, ...singersOf(s)].some((n) => sameName(n, mine));
   };
 
   async function removeSong(song) {
     if (!confirmRemove(song)) return;
     const { error } = await db.rpc("set_song_deleted", {
-      p_song_id: song.id, p_deleted: true, p_by: $name.value.trim() || null, p_host_key: hostKey ?? null,
+      p_song_id: song.id, p_deleted: true, p_by: myName() || null, p_host_key: hostKey ?? null,
     });
     if (error) return toast("Couldn't delete that.");
     toast(`Deleted ${song.title}. It's in Deleted if you want it back.`);
@@ -617,7 +804,6 @@ async function viewParty(partyId) {
     setTimeout(() => { if (armed === song.id) { armed = null; renderList(); } }, 3000);
     return false;
   }
-  const renderListSoon = debounce(() => renderList(), 250);
 
   function renderList() {
     $listCount.textContent = String(songs.length);
@@ -635,8 +821,8 @@ async function viewParty(partyId) {
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
           h("div", { class: "t-artist", text: s.artist }),
-          h("div", { class: "by" }, "🎤 ", h("span", { text: joinNames(who) }),
-            addedBySomeoneElse ? h("span", { class: "added-by", text: ` · added by ${s.requested_by}` }) : null)),
+          h("div", { class: "by" }, ...nameTags(who),
+            addedBySomeoneElse ? h("span", { class: "added-by" }, " · added by ", nameTag(s.requested_by, false)) : null)),
         canDelete(s) ? h("button", {
           class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Delete ${s.title}`,
           title: "Delete", onclick: () => removeSong(s),
@@ -648,7 +834,8 @@ async function viewParty(partyId) {
       h("div", { class: "track-text" },
         h("div", { class: "t-title", text: s.title }),
         h("div", { class: "t-artist", text: s.artist }),
-        h("div", { class: "by", text: `🎤 ${joinNames(singersOf(s))}${s.deleted_by ? ` · deleted by ${s.deleted_by}` : ""}` })),
+        h("div", { class: "by" }, ...nameTags(singersOf(s)),
+          s.deleted_by ? h("span", { class: "added-by" }, " · deleted by ", nameTag(s.deleted_by, false)) : null)),
       h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => restoreSong(s) }, "Restore"));
 
     // Group songs by person. A duet shows up under each singer.
@@ -662,7 +849,7 @@ async function viewParty(partyId) {
         }
       }
       return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).flatMap((g) => [
-        h("li", { class: "group-head" }, h("span", { text: g.name }),
+        h("li", { class: "group-head" }, h("span", { class: "gh-name" }, avatar(g.name, "sm"), nameTag(g.name, false)),
           h("span", { class: "muted", text: g.songs.length === 1 ? "1 song" : `${g.songs.length} songs` })),
         ...g.songs.map(songRow),
       ]);
@@ -679,9 +866,9 @@ async function viewParty(partyId) {
     $deletedList.replaceChildren(...deleted.map(deletedRow));
 
     // Name suggestions for the singer box: everyone already at the party.
-    const people = new Map();
-    for (const s of songs) for (const n of [s.requested_by, ...(s.singers ?? [])]) people.set(n.trim().toLowerCase(), n.trim());
-    $people.replaceChildren(...[...people.values()].sort().map((n) => h("option", { value: n })));
+    const names = new Map(people.map((p) => [key(p.name), p.name]));
+    for (const s of songs) for (const n of [s.requested_by, ...(s.singers ?? [])]) names.set(key(n), n.trim());
+    $people.replaceChildren(...[...names.values()].sort().map((n) => h("option", { value: n })));
 
     const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
     $collage.className = `collage n${Math.min(imgs.length, 4) === 3 ? 2 : Math.min(imgs.length, 4)}`;
@@ -730,6 +917,8 @@ async function viewParty(partyId) {
     }
   }
 
+  onPeopleChange = () => { renderWhoami(); renderChips(); renderList(); };
+  renderWhoami();
   await refresh();
   loadClassics().then((t) => { classics = t; renderResults(); });
 
@@ -765,9 +954,18 @@ async function main() {
     try { await finishSpotifyLogin(params.get("code")); } catch (e) { toast(e.message); history.replaceState(null, "", "./"); viewLanding(); }
     return;
   }
-  const p = params.get("p");
+  await loadPeople();
+  db.channel("people")
+    .on("postgres_changes", { event: "*", schema: "public", table: "people" }, async () => { await loadPeople(); onPeopleChange(); })
+    .subscribe();
+  return route();
+}
+
+function route() {
+  if (!me) return viewWhoAreYou();
+  const p = new URLSearchParams(location.search).get("p");
   if (p && /^[a-f0-9]{8}$/.test(p)) return viewParty(p);
-  viewLanding();
+  return viewLanding();
 }
 
 main().catch(() => {
