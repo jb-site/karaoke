@@ -68,13 +68,44 @@ if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY) {
 
 const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 
-// ---------- Spotify search (via the Supabase function) ----------
+// ---------- Search (via Supabase functions) ----------
+// Guests search Apple Music, so every song can be played (and sung) there.
+// Each song is also matched to Spotify, so the Spotify playlist keeps working.
+
+async function searchApple(q) {
+  const { data, error } = await db.functions.invoke("apple-search", { body: { q } });
+  if (error) throw error;
+  return data.tracks ?? [];
+}
 
 async function searchSpotify(q) {
   const { data, error } = await db.functions.invoke("spotify-search", { body: { q } });
   if (error) throw error;
   return data.tracks ?? [];
 }
+
+// Strip "(Remastered 2011)", "- Live", "feat." etc. so Spotify finds the same song.
+const cleanTitle = (t) => t.replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, "").trim() || t;
+const mainArtist = (a) => a.split(/\s*(?:,|&| feat\.? | ft\.? | x | and )\s*/i)[0].trim() || a;
+const norm = (x) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+
+async function matchSpotify(track) {
+  const title = cleanTitle(track.title);
+  const artist = mainArtist(track.artist);
+  const tries = [`track:${title} artist:${artist}`, `${title} ${artist}`];
+  for (const q of tries) {
+    try {
+      const results = await searchSpotify(q);
+      const good = results.find((r) => norm(r.artist).includes(norm(artist)) && norm(r.title).startsWith(norm(title)))
+        ?? results.find((r) => norm(r.artist).includes(norm(artist)));
+      if (good) return good.id;
+    } catch { /* try the next query */ }
+  }
+  return null;
+}
+
+const spotifyIdOf = (s) => s.spotify_id || (/^[A-Za-z0-9]{22}$/.test(s.track_id) ? s.track_id : null);
+const appleUrlOf = (s) => (s.track_id?.startsWith("am:") ? `https://music.apple.com/gb/song/${s.track_id.slice(3)}` : null);
 
 const CLASSICS = [
   ["Don't Stop Believin'", "Journey"],
@@ -86,13 +117,16 @@ const CLASSICS = [
 ];
 
 async function loadClassics() {
-  const cached = store.get("classics");
+  const cached = store.get("classics-am");
   if (cached && cached.at > Date.now() - 7 * 864e5 && cached.tracks.length) return cached.tracks;
   const results = await Promise.all(CLASSICS.map(async ([t, a]) => {
-    try { return (await searchSpotify(`track:${t} artist:${a}`))[0] ?? null; } catch { return null; }
+    try {
+      const r = await searchApple(`${t} ${a}`);
+      return r.find((x) => norm(x.artist).includes(norm(a))) ?? r[0] ?? null;
+    } catch { return null; }
   }));
   const tracks = results.filter((t, i) => t && results.findIndex((x) => x?.id === t.id) === i);
-  if (tracks.length) store.set("classics", { at: Date.now(), tracks });
+  if (tracks.length) store.set("classics-am", { at: Date.now(), tracks });
   return tracks;
 }
 
@@ -173,7 +207,10 @@ function playlistDescription(party, songs) {
 }
 
 async function syncPlaylist(party, songs, hostKey) {
-  const uris = songs.map((s) => `spotify:track:${s.track_id}`);
+  // Songs that weren't matched to Spotify when added get one more try here.
+  const ids = await Promise.all(songs.map(async (s) => spotifyIdOf(s) ?? await matchSpotify(s)));
+  const uris = ids.filter(Boolean).map((id) => `spotify:track:${id}`);
+  const missing = songs.length - uris.length;
   const details = { name: `🎤 ${party.name}`, description: playlistDescription(party, songs) };
   let id = party.spotify_playlist_id;
 
@@ -197,7 +234,7 @@ async function syncPlaylist(party, songs, hostKey) {
   for (let i = 100; i < uris.length; i += 100) {
     await spotifyApi(`/playlists/${id}/items`, "POST", { uris: uris.slice(i, i + 100) });
   }
-  return id;
+  return { id, missing };
 }
 
 // ---------- views ----------
@@ -420,7 +457,7 @@ async function viewParty(partyId) {
 
   const addCard = h("section", { class: "card" },
     h("h2", { class: "big", text: "Add your songs" }),
-    h("p", { class: "muted", text: "No Spotify account needed. Pop your name in, find a song, tap +." }),
+    h("p", { class: "muted", text: "No account needed. Pop your name in, find a song, tap +." }),
     h("label", { class: "label", text: "Your name" }), $name,
     h("label", { class: "label" }, "Who would you like to sing this? ", h("span", { class: "muted", text: "(optional)" })),
     $singerField,
@@ -500,7 +537,7 @@ async function viewParty(partyId) {
     const seq = ++searchSeq;
     if (!q) { lastResults = []; renderResults(); return; }
     try {
-      const tracks = await searchSpotify(q);
+      const tracks = await searchApple(q);
       if (seq !== searchSeq) return;
       lastResults = tracks;
       if (!tracks.length) {
@@ -526,9 +563,11 @@ async function viewParty(partyId) {
     // Only you singing? Store nothing, so it falls back to the person who added it.
     const assigned = singers.length === 1 && sameName(singers[0], name) ? [] : [...singers];
     btn.disabled = true;
+    // Don't hold the guest up for long: an unmatched song gets another try when the playlist syncs.
+    const spotifyId = await Promise.race([matchSpotify(track), new Promise((r) => setTimeout(() => r(null), 4000))]);
     const row = {
       party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
-      album: track.album, year: track.year, image: track.image, requested_by: name,
+      album: track.album, year: track.year, image: track.image, requested_by: name, spotify_id: spotifyId,
     };
     if (assigned.length) row.singers = assigned;
     const { error } = await db.from("songs").insert(row);
@@ -592,7 +631,9 @@ async function viewParty(partyId) {
         h("span", { class: "num", text: String(songs.indexOf(s) + 1) }),
         cover(s.image),
         h("div", { class: "track-text" },
-          h("div", { class: "t-title", text: s.title }),
+          appleUrlOf(s)
+            ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
+            : h("div", { class: "t-title", text: s.title }),
           h("div", { class: "t-artist", text: s.artist }),
           h("div", { class: "by" }, "🎤 ", h("span", { text: joinNames(who) }),
             addedBySomeoneElse ? h("span", { class: "added-by", text: ` · added by ${s.requested_by}` }) : null)),
@@ -676,8 +717,8 @@ async function viewParty(partyId) {
     $syncBtn.textContent = "Working…";
     try {
       await refresh();
-      const id = await syncPlaylist(party, songs, hostKey);
-      toast("Spotify playlist is up to date ✓");
+      const { id, missing } = await syncPlaylist(party, songs, hostKey);
+      toast(missing ? `Spotify playlist updated. ${missing === 1 ? "1 song isn't" : `${missing} songs aren't`} on Spotify.` : "Spotify playlist is up to date ✓");
       $openSpotify.href = `https://open.spotify.com/playlist/${id}`;
       $openSpotify.hidden = false;
     } catch (e) {

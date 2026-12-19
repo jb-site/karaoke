@@ -1,11 +1,11 @@
 # Karaoke Night
 
-A shared karaoke playlist. Guests open a link, enter their name, search Spotify and add songs.
+A shared karaoke playlist. guests open a link, enter their name, search Apple Music and add songs.
 Everyone sees who picked each song. The host turns the list into a Spotify playlist with one tap.
 
 - **Site:** static files on GitHub Pages (`index.html`, `app.js`, `style.css`, `config.js`)
 - **Shared list:** Supabase database with live updates (`supabase/schema.sql`)
-- **Search:** a Supabase Edge Function that keeps the Spotify secret off the website (`supabase/functions/spotify-search`)
+- **Search:** guests search Apple Music via `supabase/functions/apple-search` (Apple's free iTunes Search API, no key). Each song is matched to Spotify via `supabase/functions/spotify-search`, which keeps the Spotify secret off the website. Song titles link to Apple Music.
 - **Playlist:** the host logs in to Spotify in the browser (PKCE, no secret) and the app creates or updates a private playlist
 
 ## How it works
