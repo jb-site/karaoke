@@ -150,6 +150,8 @@ function nameTags(names) {
 
 const $me = document.getElementById("me");
 function renderMe() {
+  const $foot = document.getElementById("owner-links");
+  if ($foot) $foot.replaceChildren(...(isOwner() ? [" · ", h("button", { class: "linkish foot-link", type: "button", onclick: openPeopleManager }, "Manage users")] : []));
   if (!$me) return;
   if (!me) { $me.replaceChildren(); return; }
   $me.replaceChildren(h("button", { class: "me-btn", type: "button", "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
@@ -230,8 +232,7 @@ function openProfile({ welcome = false } = {}) {
       h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save"),
       welcome ? null : h("button", { class: "btn btn-ghost", type: "button", onclick: () => {
         store.del("meId"); location.reload();
-      } }, "I'm not " + me.name)),
-    isOwner() && !welcome ? peopleManager() : null);
+      } }, "I'm not " + me.name)));
   const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) save(); } }, $box);
   render();
   document.body.append($overlay);
@@ -248,12 +249,26 @@ async function renamePerson(p, name) {
   return null;
 }
 
+function openPeopleManager() {
+  if (!isOwner()) return;
+  const close = () => { $overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+    h("div", { class: "card profile", role: "dialog", "aria-label": "Manage users" },
+      h("div", { class: "row r-top" },
+        h("p", { class: "eyebrow", text: "Manage users" }),
+        h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕")),
+      peopleManager()));
+  document.body.append($overlay);
+}
+
 // Owner only: rename or delete anyone.
 function peopleManager() {
   const $box = h("div", { class: "people-manage" });
   function render() {
     const others = people.filter((p) => p.id !== me.id);
-    $box.replaceChildren(h("hr"), h("h2", { text: "Everyone" }),
+    $box.replaceChildren(
       h("p", { class: "small muted", text: "Only you see this. Deleting someone keeps their songs." }),
       others.length ? h("div", { class: "pm-rows" }, others.map(row)) : h("p", { class: "muted small", text: "No one else yet." }));
   }
@@ -1046,12 +1061,25 @@ async function viewParty(partyId) {
 
 // ---------- version stamp (filled in by GitHub Pages on each deploy) ----------
 
-fetch("version.json", { cache: "no-store" }).then((r) => r.json()).then(({ rev, built }) => {
-  if (!rev || rev.includes("{")) return;
-  const d = new Date(built);
-  const stamp = d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  document.getElementById("version").textContent = `Version ${rev} · went live ${stamp}`;
-}).catch(() => {});
+// The version is "1.N", where N counts the changes (commits) in the build that's live.
+// GitHub Pages stamps the commit into version.json; GitHub's API turns it into a count.
+(async () => {
+  try {
+    const { rev, built } = await (await fetch("version.json", { cache: "no-store" })).json();
+    if (!rev || rev.includes("{")) return;
+    let n = store.get(`build:${rev}`);
+    if (!n) {
+      const res = await fetch(`https://api.github.com/repos/jb-site/karaoke/commits?sha=${rev}&per_page=1`);
+      const last = /[?&]page=(\d+)>; rel="last"/.exec(res.headers.get("Link") ?? "");
+      n = res.ok ? (last ? Number(last[1]) : 1) : null;
+      if (n) store.set(`build:${rev}`, n);
+    }
+    const when = new Date(built).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const $v = document.getElementById("version");
+    $v.textContent = `Version ${n ? `1.${n}` : rev} · went live ${when}`;
+    $v.title = `Build ${rev}`;
+  } catch { /* leave "dev build" */ }
+})();
 
 // ---------- router ----------
 
