@@ -12,7 +12,7 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 
 1. Open the site and start a party. You get a guest link and a private host link.
 2. Share the guest link. Guests add songs with their name.
-3. With the host link you can remove songs and press **Create Spotify playlist**. Press it again later to update it.
+3. Guests can delete songs they added or are singing; the host can delete any. Deleted songs sit in a collapsed **Deleted** section where anyone can restore them. With the host link you press **Create Spotify playlist**. Press it again later to update it.
 4. The playlist description lists who requested each song.
 
 ## Setup
