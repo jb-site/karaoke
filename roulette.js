@@ -155,7 +155,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast }) {
         h("div", { class: "r-label muted", text: "sings" }),
         h("div", { class: "r-song", text: song.title }),
         h("div", { class: "muted", text: song.artist }),
-        note ? h("p", { class: "small muted", text: note }) : null);
+        ...(note ? [h("p", { class: "small muted", text: note })] : []));
       $result.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
     } finally {
       spinning = false;
