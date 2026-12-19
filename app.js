@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { CONFIG } from "./config.js";
+import { openRoulette as showRoulette } from "./roulette.js";
 
 // ---------- helpers ----------
 
@@ -444,54 +445,13 @@ async function viewParty(partyId) {
 
   // --- behaviour ---
 
-  // Song roulette: a random person from everyone at the party, and a random song from the list.
+  // Song roulette: everyone at the party, all the songs.
   const everyone = () => {
     const m = new Map();
     for (const s of songs) for (const n of [s.requested_by, ...singersOf(s)]) m.set(n.trim().toLowerCase(), n.trim());
-    return [...m.values()];
+    return [...m.values()].sort((a, b) => a.localeCompare(b));
   };
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  let $roulette = null;
-  function openRoulette() {
-    if (!songs.length) return toast("Add some songs first");
-    if ($roulette) $roulette.remove();
-    const $who = h("div", { class: "r-who" });
-    const $song = h("div", { class: "r-song" });
-    const $artist = h("div", { class: "r-artist muted" });
-    const $art = h("div", { class: "r-art" });
-    const $spin = h("button", { class: "btn btn-accent", type: "button", onclick: spin }, "Spin again");
-    const close = () => { $roulette.remove(); $roulette = null; document.removeEventListener("keydown", onKey); };
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    document.addEventListener("keydown", onKey);
-    $roulette = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
-      h("div", { class: "card roulette", role: "dialog", "aria-label": "Song roulette" },
-        h("p", { class: "eyebrow", text: "🎲 Song roulette" }),
-        $art, h("p", { class: "r-label muted", text: "Up next" }), $who,
-        h("p", { class: "r-label muted", text: "sings" }), $song, $artist,
-        h("div", { class: "row wrap r-actions" }, $spin,
-          h("button", { class: "btn btn-ghost", type: "button", onclick: close }, "Close"))));
-    document.body.append($roulette);
-    function show(person, song) {
-      $who.textContent = person;
-      $song.textContent = song.title;
-      $artist.textContent = song.artist;
-      $art.replaceChildren(cover(song.image, "big"));
-    }
-    function spin() {
-      const people = everyone();
-      $spin.disabled = true;
-      $roulette.querySelector(".roulette").classList.add("spinning");
-      let n = 0;
-      const steps = 16;
-      const tick = () => {
-        show(pick(people), pick(songs));
-        if (++n < steps) setTimeout(tick, 40 + n * n * 1.2);
-        else { $spin.disabled = false; $roulette?.querySelector(".roulette").classList.remove("spinning"); }
-      };
-      tick();
-    }
-    spin();
-  }
+  const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast });
 
   function copy(text, msg) {
     navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
