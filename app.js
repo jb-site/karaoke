@@ -953,6 +953,15 @@ async function viewParty(partyId) {
   }
 }
 
+// ---------- version stamp (filled in by GitHub Pages on each deploy) ----------
+
+fetch("version.json", { cache: "no-store" }).then((r) => r.json()).then(({ rev, built }) => {
+  if (!rev || rev.includes("{")) return;
+  const d = new Date(built);
+  const stamp = d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  document.getElementById("version").textContent = `Version ${rev} · went live ${stamp}`;
+}).catch(() => {});
+
 // ---------- router ----------
 
 async function main() {
