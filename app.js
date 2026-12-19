@@ -1,0 +1,524 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { CONFIG } from "./config.js";
+
+// ---------- helpers ----------
+
+const $app = document.getElementById("app");
+const $toast = document.getElementById("toast");
+
+// Build DOM safely: text always goes through textContent, never innerHTML.
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+let toastTimer;
+function toast(msg) {
+  $toast.textContent = msg;
+  $toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($toast.hidden = true), 2600);
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+const store = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem(k),
+};
+
+function cover(url, size = "") {
+  return url
+    ? h("img", { class: `art ${size}`, src: url, alt: "", loading: "lazy" })
+    : h("div", { class: `art ${size} art-blank`, "aria-hidden": "true" }, "♪");
+}
+
+// ---------- setup check ----------
+
+if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY) {
+  $app.replaceChildren(
+    h("section", { class: "card narrow" },
+      h("h1", { text: "Almost there" }),
+      h("p", { class: "muted", text: "Add the Supabase and Spotify details to config.js to switch the app on." })));
+  throw new Error("config.js is not filled in");
+}
+
+const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
+
+// ---------- Spotify search (via the Supabase function) ----------
+
+async function searchSpotify(q) {
+  const { data, error } = await db.functions.invoke("spotify-search", { body: { q } });
+  if (error) throw error;
+  return data.tracks ?? [];
+}
+
+const CLASSICS = [
+  ["Don't Stop Believin'", "Journey"],
+  ["Bohemian Rhapsody", "Queen"],
+  ["Mr. Brightside", "The Killers"],
+  ["Dancing Queen", "ABBA"],
+  ["I Will Survive", "Gloria Gaynor"],
+  ["Livin' On A Prayer", "Bon Jovi"],
+];
+
+async function loadClassics() {
+  const cached = store.get("classics");
+  if (cached && cached.at > Date.now() - 7 * 864e5 && cached.tracks.length) return cached.tracks;
+  const results = await Promise.all(CLASSICS.map(async ([t, a]) => {
+    try { return (await searchSpotify(`track:${t} artist:${a}`))[0] ?? null; } catch { return null; }
+  }));
+  const tracks = results.filter((t, i) => t && results.findIndex((x) => x?.id === t.id) === i);
+  if (tracks.length) store.set("classics", { at: Date.now(), tracks });
+  return tracks;
+}
+
+// ---------- Spotify login for the host (PKCE, no secret needed) ----------
+
+const SCOPES = "playlist-modify-private playlist-modify-public";
+
+function b64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function spotifyLogin() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  store.set("pkce", { verifier, returnTo: location.href });
+  const url = new URL("https://accounts.spotify.com/authorize");
+  url.search = new URLSearchParams({
+    response_type: "code",
+    client_id: CONFIG.SPOTIFY_CLIENT_ID,
+    scope: SCOPES,
+    redirect_uri: CONFIG.REDIRECT_URI,
+    code_challenge_method: "S256",
+    code_challenge: challenge,
+  });
+  location.assign(url);
+}
+
+async function finishSpotifyLogin(code) {
+  const pkce = store.get("pkce");
+  store.del("pkce");
+  if (!pkce) throw new Error("Login expired. Try again.");
+  const res = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: CONFIG.REDIRECT_URI,
+      client_id: CONFIG.SPOTIFY_CLIENT_ID,
+      code_verifier: pkce.verifier,
+    }),
+  });
+  if (!res.ok) throw new Error("Spotify login failed.");
+  const t = await res.json();
+  sessionStorage.setItem("spotifyToken", JSON.stringify({
+    token: t.access_token, expires: Date.now() + (t.expires_in - 60) * 1000,
+  }));
+  sessionStorage.setItem("spotifyResume", "1");
+  location.replace(pkce.returnTo);
+}
+
+function spotifyToken() {
+  try {
+    const t = JSON.parse(sessionStorage.getItem("spotifyToken"));
+    return t && t.expires > Date.now() ? t.token : null;
+  } catch { return null; }
+}
+
+async function spotifyApi(path, method = "GET", body) {
+  const res = await fetch(`https://api.spotify.com/v1${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${spotifyToken()}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const err = new Error(`Spotify said ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.status === 204 ? null : res.json().catch(() => null);
+}
+
+function playlistDescription(party, songs) {
+  let d = `Karaoke requests: ` + songs.map((s, i) => `${i + 1}. ${s.title} (${s.requested_by})`).join(" · ");
+  d = d.replace(/[<>"\n\r]/g, "");
+  return d.length > 290 ? d.slice(0, 287) + "…" : d;
+}
+
+async function syncPlaylist(party, songs, hostKey) {
+  const uris = songs.map((s) => `spotify:track:${s.track_id}`);
+  const details = { name: `🎤 ${party.name}`, description: playlistDescription(party, songs) };
+  let id = party.spotify_playlist_id;
+
+  if (id) {
+    try {
+      await spotifyApi(`/playlists/${id}`, "PUT", details);
+    } catch (e) {
+      if (e.status === 404 || e.status === 403) id = null; else throw e;
+    }
+  }
+  if (!id) {
+    const pl = await spotifyApi("/me/playlists", "POST", { ...details, public: false });
+    id = pl.id;
+    const { error } = await db.rpc("set_playlist", { p_party: party.id, p_host_key: hostKey, p_playlist: id });
+    if (error) throw error;
+    party.spotify_playlist_id = id;
+  }
+
+  // Replace the whole list, 100 tracks at a time.
+  await spotifyApi(`/playlists/${id}/items`, "PUT", { uris: uris.slice(0, 100) });
+  for (let i = 100; i < uris.length; i += 100) {
+    await spotifyApi(`/playlists/${id}/items`, "POST", { uris: uris.slice(i, i + 100) });
+  }
+  return id;
+}
+
+// ---------- views ----------
+
+function viewLanding() {
+  const input = h("input", { class: "field", placeholder: "e.g. Jon's Christmas karaoke", maxlength: "80", required: true });
+  const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
+  const form = h("form", {
+    class: "stack",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      const { data, error } = await db.rpc("create_party", { p_name: input.value.trim() });
+      btn.disabled = false;
+      if (error || !data?.[0]) return toast("Couldn't create the party. Try again.");
+      const { id, host_key } = data[0];
+      store.set(`host:${id}`, host_key);
+      location.assign(`./?p=${id}#host=${host_key}`);
+    },
+  }, h("label", { class: "label", text: "Name your playlist" }), input, btn);
+
+  $app.replaceChildren(
+    h("section", { class: "card narrow hero-landing" },
+      h("p", { class: "eyebrow", text: "Karaoke Night" }),
+      h("h1", { text: "Build the setlist together" }),
+      h("p", { class: "muted", text: "Make a playlist, share the link, and everyone adds their songs. You'll always know who picked what." }),
+      form));
+  input.focus();
+}
+
+async function viewParty(partyId) {
+  // Who's the host? The key can come in the link (#host=…) or be remembered on this device.
+  const hashKey = new URLSearchParams(location.hash.slice(1)).get("host");
+  if (hashKey) store.set(`host:${partyId}`, hashKey);
+  let hostKey = store.get(`host:${partyId}`);
+
+  const [{ data: party, error: pErr }, hostCheck] = await Promise.all([
+    db.from("parties").select("id, name, spotify_playlist_id").eq("id", partyId).maybeSingle(),
+    hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
+  ]);
+  if (pErr || !party) {
+    $app.replaceChildren(h("section", { class: "card narrow" },
+      h("h1", { text: "Party not found" }),
+      h("p", { class: "muted", text: "Check the link, or start a new one." }),
+      h("a", { class: "btn btn-accent", href: "./" }, "Start a party")));
+    return;
+  }
+  const isHost = hostCheck.data === true;
+  if (!isHost && hostKey) { store.del(`host:${partyId}`); hostKey = null; }
+  if (hashKey) history.replaceState(null, "", `./?p=${partyId}`);
+  document.title = `${party.name} · Karaoke Night`;
+
+  let songs = [];
+  const guestLink = `${CONFIG.REDIRECT_URI}?p=${partyId}`;
+
+  // --- left column: party card (+ host panel) ---
+  const $collage = h("div", { class: "collage" });
+  const $count = h("p", { class: "muted" });
+  const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
+    h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
+
+  const partyCard = h("section", { class: "card party-card" },
+    $collage,
+    h("div", {},
+      h("p", { class: "eyebrow", text: "Tonight's setlist" }),
+      h("h1", { class: "party-name", text: party.name }),
+      $count,
+      $openSpotify));
+
+  let hostPanel = null;
+  let $syncBtn = null;
+  if (isHost) {
+    $syncBtn = h("button", { class: "btn btn-accent", onclick: onSync });
+    hostPanel = h("section", { class: "card host-card" },
+      h("h2", { text: "Share with the group" }),
+      h("p", { class: "muted", text: "Anyone with this link can add songs. No Spotify account needed." }),
+      h("div", { class: "linkbox", text: guestLink.replace(/^https:\/\//, "") }),
+      h("div", { class: "row wrap" },
+        h("a", {
+          class: "btn btn-accent",
+          href: `https://wa.me/?text=${encodeURIComponent(`Add your karaoke songs 🎤 ${guestLink}`)}`,
+          target: "_blank", rel: "noopener",
+        }, "Send by WhatsApp"),
+        h("button", { class: "btn btn-ghost", onclick: () => copy(guestLink, "Link copied") }, "Copy link"),
+        navigator.share ? h("button", {
+          class: "btn btn-ghost",
+          onclick: () => navigator.share({ title: party.name, text: "Add your karaoke songs 🎤", url: guestLink }).catch(() => {}),
+        }, "More options") : null),
+      h("hr"),
+      h("h2", { text: "Spotify playlist" }),
+      h("p", { class: "muted", text: "Creates the playlist in your Spotify. Press again any time to bring it up to date." }),
+      $syncBtn,
+      h("hr"),
+      h("p", { class: "small muted" },
+        h("strong", { text: "Your host link. " }),
+        "Open it on another device to manage the list. Keep it to yourself."),
+      h("button", {
+        class: "linkish",
+        onclick: () => copy(`${guestLink}#host=${hostKey}`, "Host link copied"),
+      }, "Copy my host link"));
+  }
+
+  // --- right column: add songs ---
+  const $name = h("input", {
+    class: "field", placeholder: "e.g. Maya", maxlength: "40", autocomplete: "given-name",
+    value: store.get("myName") ?? "",
+    oninput: (e) => store.set("myName", e.target.value),
+  });
+  const $search = h("input", {
+    class: "field search", type: "search", placeholder: "Song or artist", autocomplete: "off",
+    enterkeyhint: "search", "aria-label": "Search songs",
+  });
+  const $results = h("div", { class: "results" });
+  const $classicsGrid = h("div", { class: "grid2" });
+  const $classics = h("div", { class: "classics", hidden: true },
+    h("p", { class: "eyebrow", text: "Or one of the classics" }), $classicsGrid);
+
+  const addCard = h("section", { class: "card" },
+    h("h2", { class: "big", text: "Add your songs" }),
+    h("p", { class: "muted", text: "No Spotify account needed. Pop your name in, find a song, tap +." }),
+    h("label", { class: "label", text: "Your name" }), $name,
+    h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
+    $results, $classics);
+
+  // --- right column: the list ---
+  const $list = h("ol", { class: "songs" });
+  const $listCount = h("span", { class: "pill" });
+  const listCard = h("section", { class: "card" },
+    h("div", { class: "row" }, h("h2", { class: "big", text: "The songs" }), $listCount),
+    $list);
+
+  $app.replaceChildren(h("div", { class: "layout" },
+    h("div", { class: "col-left" }, partyCard, hostPanel),
+    h("div", { class: "col-right" }, addCard, listCard)));
+
+  // --- behaviour ---
+
+  function copy(text, msg) {
+    navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
+  }
+
+  const onList = (trackId) => songs.find((s) => s.track_id === trackId);
+
+  function addButton(track) {
+    const existing = onList(track.id);
+    const btn = h("button", {
+      class: `add ${existing ? "added" : ""}`,
+      "aria-label": existing ? `Already added by ${existing.requested_by}` : `Add ${track.title}`,
+      title: existing ? `Added by ${existing.requested_by}` : "Add",
+      onclick: () => addSong(track, btn),
+    }, existing ? "✓" : "+");
+    return btn;
+  }
+
+  function trackRow(track, compact = false) {
+    const meta = [track.album, track.year].filter(Boolean).join(" · ");
+    return h("div", { class: `track ${compact ? "compact" : ""}` },
+      cover(track.image),
+      h("div", { class: "track-text" },
+        h("div", { class: "t-title", text: track.title }),
+        h("div", { class: "t-artist", text: track.artist }),
+        !compact && meta ? h("div", { class: "t-meta", text: meta }) : null),
+      addButton(track));
+  }
+
+  let lastResults = [];
+  let classics = [];
+  function renderResults() {
+    $results.replaceChildren(...lastResults.map((t) => trackRow(t)));
+    $classicsGrid.replaceChildren(...classics.map((t) => trackRow(t, true)));
+    $classics.hidden = !classics.length || lastResults.length > 0;
+  }
+
+  let searchSeq = 0;
+  const runSearch = debounce(async (q) => {
+    const seq = ++searchSeq;
+    if (!q) { lastResults = []; renderResults(); return; }
+    try {
+      const tracks = await searchSpotify(q);
+      if (seq !== searchSeq) return;
+      lastResults = tracks;
+      if (!tracks.length) {
+        $results.replaceChildren(h("p", { class: "muted small", text: "No matches. Try the artist's name too." }));
+        $classics.hidden = false;
+        return;
+      }
+      renderResults();
+    } catch {
+      if (seq === searchSeq) $results.replaceChildren(h("p", { class: "muted small", text: "Search isn't working right now. Try again in a moment." }));
+    }
+  }, 300);
+  $search.addEventListener("input", () => runSearch($search.value.trim()));
+
+  async function addSong(track, btn) {
+    const name = $name.value.trim();
+    const existing = onList(track.id);
+    if (existing) return toast(`Already on the list, picked by ${existing.requested_by}`);
+    if (!name) { $name.focus(); $name.classList.add("shake"); setTimeout(() => $name.classList.remove("shake"), 500); return toast("Add your name first"); }
+    btn.disabled = true;
+    const { error } = await db.from("songs").insert({
+      party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
+      album: track.album, year: track.year, image: track.image, requested_by: name,
+    });
+    btn.disabled = false;
+    if (error) {
+      if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
+      return toast("Couldn't add that. Try again.");
+    }
+    toast(`Added ${track.title} 🎤`);
+    await refresh();
+  }
+
+  async function removeSong(song) {
+    if (!confirmRemove(song)) return;
+    const { error } = await db.rpc("remove_song", { p_song_id: song.id, p_host_key: hostKey });
+    if (error) return toast("Couldn't remove that.");
+    await refresh();
+  }
+  // Two taps to remove, no pop-up dialog.
+  let armed = null;
+  function confirmRemove(song) {
+    if (armed === song.id) { armed = null; return true; }
+    armed = song.id;
+    renderList();
+    toast("Tap ✕ again to remove");
+    setTimeout(() => { if (armed === song.id) { armed = null; renderList(); } }, 3000);
+    return false;
+  }
+
+  function renderList() {
+    $listCount.textContent = String(songs.length);
+    $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
+    $list.replaceChildren(...(songs.length ? songs.map((s, i) => h("li", { class: "song" },
+      h("span", { class: "num", text: String(i + 1) }),
+      cover(s.image),
+      h("div", { class: "track-text" },
+        h("div", { class: "t-title", text: s.title }),
+        h("div", { class: "t-artist", text: s.artist }),
+        h("div", { class: "by" }, "🎤 ", h("span", { text: s.requested_by }))),
+      isHost ? h("button", {
+        class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Remove ${s.title}`,
+        onclick: () => removeSong(s),
+      }, "✕") : null))
+      : [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]));
+
+    const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
+    $collage.className = `collage n${Math.min(imgs.length, 4) === 3 ? 2 : Math.min(imgs.length, 4)}`;
+    $collage.replaceChildren(...(imgs.length ? (imgs.length === 3 ? imgs.slice(0, 2) : imgs).map((u) => h("img", { src: u, alt: "" }))
+      : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
+
+    if (party.spotify_playlist_id) {
+      $openSpotify.href = `https://open.spotify.com/playlist/${party.spotify_playlist_id}`;
+      $openSpotify.hidden = false;
+    }
+    if ($syncBtn && !$syncBtn.disabled) {
+      $syncBtn.textContent = party.spotify_playlist_id ? "Update Spotify playlist" : "Create Spotify playlist";
+    }
+    renderResults();
+  }
+
+  async function refresh() {
+    const { data, error } = await db.from("songs")
+      .select("id, track_id, title, artist, album, year, image, requested_by, created_at")
+      .eq("party_id", partyId).order("created_at").order("id");
+    if (!error) { songs = data; renderList(); }
+  }
+
+  async function onSync() {
+    if (!CONFIG.SPOTIFY_CLIENT_ID) return toast("Add the Spotify Client ID to config.js first");
+    if (!songs.length) return toast("Add some songs first");
+    if (!spotifyToken()) return spotifyLogin();
+    $syncBtn.disabled = true;
+    $syncBtn.textContent = "Working…";
+    try {
+      await refresh();
+      const id = await syncPlaylist(party, songs, hostKey);
+      toast("Spotify playlist is up to date ✓");
+      $openSpotify.href = `https://open.spotify.com/playlist/${id}`;
+      $openSpotify.hidden = false;
+    } catch (e) {
+      if (e.status === 401) { sessionStorage.removeItem("spotifyToken"); return spotifyLogin(); }
+      toast(e.status === 403 ? "Spotify refused. Is your account added in the Spotify app's User Management?" : "Couldn't update Spotify. Try again.");
+    } finally {
+      $syncBtn.disabled = false;
+      renderList();
+    }
+  }
+
+  await refresh();
+  loadClassics().then((t) => { classics = t; renderResults(); });
+
+  // Live updates from everyone else.
+  db.channel(`party-${partyId}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
+      if (songs.some((s) => s.id === p.old?.id)) refresh();
+    })
+    .subscribe();
+  // Catch up when a phone wakes back up.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+
+  // Back from Spotify login: carry on creating the playlist.
+  if (isHost && sessionStorage.getItem("spotifyResume")) {
+    sessionStorage.removeItem("spotifyResume");
+    onSync();
+  }
+}
+
+// ---------- router ----------
+
+async function main() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("error")) {
+    const pkce = store.get("pkce");
+    store.del("pkce");
+    toast("Spotify login was cancelled");
+    if (pkce?.returnTo) { location.replace(pkce.returnTo); return; }
+  }
+  if (params.get("code")) {
+    try { await finishSpotifyLogin(params.get("code")); } catch (e) { toast(e.message); history.replaceState(null, "", "./"); viewLanding(); }
+    return;
+  }
+  const p = params.get("p");
+  if (p && /^[a-f0-9]{8}$/.test(p)) return viewParty(p);
+  viewLanding();
+}
+
+main().catch(() => {
+  $app.replaceChildren(h("section", { class: "card narrow" },
+    h("h1", { text: "Something went wrong" }),
+    h("p", { class: "muted", text: "Refresh the page to try again." })));
+});

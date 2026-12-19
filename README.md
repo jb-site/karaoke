@@ -1,0 +1,41 @@
+# Karaoke Night
+
+A shared karaoke playlist. Guests open a link, enter their name, search Spotify and add songs.
+Everyone sees who picked each song. The host turns the list into a Spotify playlist with one tap.
+
+- **Site:** static files on GitHub Pages (`index.html`, `app.js`, `style.css`, `config.js`)
+- **Shared list:** Supabase database with live updates (`supabase/schema.sql`)
+- **Search:** a Supabase Edge Function that keeps the Spotify secret off the website (`supabase/functions/spotify-search`)
+- **Playlist:** the host logs in to Spotify in the browser (PKCE, no secret) and the app creates or updates a private playlist
+
+## How it works
+
+1. Open the site and start a party. You get a guest link and a private host link.
+2. Share the guest link. Guests add songs with their name.
+3. With the host link you can remove songs and press **Create Spotify playlist**. Press it again later to update it.
+4. The playlist description lists who requested each song.
+
+## Setup
+
+### Spotify
+App at developer.spotify.com with redirect URI `https://jb-site.github.io/karaoke/` and Web API enabled.
+Spotify dev mode needs Premium and allows 5 logged-in users; only the host logs in.
+
+### Supabase (free)
+1. Create a project at supabase.com.
+2. **SQL Editor → New query**: paste `supabase/schema.sql`, click **Run**.
+3. **Edge Functions → Deploy a new function → Via editor**: name it `spotify-search`, paste
+   `supabase/functions/spotify-search/index.ts`, deploy. In the function's settings turn **off**
+   "Verify JWT" (the site uses a publishable key, which isn't a JWT).
+4. **Edge Functions → Secrets**: add `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
+   (optional `SPOTIFY_MARKET`, default `GB`).
+5. **Project Settings → API Keys**: copy the Project URL and the publishable key into `config.js`.
+
+Free Supabase projects pause after a week with no use. Open the dashboard and click Restore before a party if so.
+
+### GitHub Pages
+Repo `jb-site/karaoke` (public). **Settings → Pages → Deploy from a branch → main / (root)**.
+
+## Local testing
+`python3 -m http.server 8000` and open http://127.0.0.1:8000. Spotify login only works on the real URL
+unless you add `http://127.0.0.1:8000/` as a second redirect URI and change `REDIRECT_URI` in `config.js`.
