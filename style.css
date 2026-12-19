@@ -350,3 +350,19 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .profile-actions { margin-top: 18px; gap: 8px; }
 @media (max-width: 420px) { .pick-grid { grid-template-columns: repeat(6, 1fr); } }
 .by { color: var(--muted); }
+
+/* who sings picker */
+.picker { margin: 4px 0 14px; }
+.picker-head { gap: 10px; flex-wrap: wrap; justify-content: flex-start; align-items: center; }
+.picker-head .label { margin: 0; }
+.picker-head .seg { margin-top: 0; }
+.pick-panel { margin-top: 10px; padding: 12px; border-radius: 16px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line); }
+.pick-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.person-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 8px; cursor: pointer;
+  border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; color: var(--pc);
+  background: rgba(255, 255, 255, 0.04); border: 1.5px solid var(--line);
+}
+.person-chip.on { background: color-mix(in srgb, var(--pc) 20%, transparent); border-color: var(--pc); }
+.pick-other { gap: 8px; margin-top: 10px; }
+.pick-other .field { flex: 1; min-width: 0; }

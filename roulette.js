@@ -55,7 +55,8 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
   if (!songs.length) return toast("Add some songs first");
   const isTheirs = (song, person) => {
     const p = person.toLowerCase();
-    return song.requested_by.trim().toLowerCase() === p || singersOf(song).some((n) => n.trim().toLowerCase() === p);
+    return song.requested_by.trim().toLowerCase() === p
+      || singersOf(song).some((n) => { const k = n.trim().toLowerCase(); return k === p || k === "anyone"; });
   };
 
   let chosenSinger = null; // null = random
