@@ -377,3 +377,11 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .pm-row .field { flex: 1; min-width: 0; }
 .pm-name { flex: 1; min-width: 0; color: var(--pc); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-test { margin: 0; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, 0.06); }
+
+/* taken avatars and colours */
+.pick.taken { opacity: 0.3; filter: grayscale(0.6); cursor: not-allowed; }
+.swatch.taken { cursor: not-allowed; opacity: 0.45; display: grid; place-items: center; }
+.swatch.taken::after { content: none; }
+.sw-av { font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+.taken-note { min-height: 20px; margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.pick-grid.colors { grid-template-columns: repeat(8, 1fr); }
