@@ -898,7 +898,8 @@ async function viewParty(partyId) {
       h("div", { class: "row guests-head" }, h("h2", { text: "Who's here" }),
         canEdit ? h("button", { class: "linkish quiet", type: "button", onclick: () => { editingGuests = !editingGuests; renderGuests(); } }, editingGuests ? "Done" : "Edit") : null),
       !list.length ? h("p", { class: "muted small", text: "No one yet." })
-      : !editingGuests ? h("div", { class: "guest-faces" }, list.map((p) => h("span", { class: "face", style: `--pc:${p.color}`, title: p.name }, avatar(p, "sm"))))
+      : !editingGuests ? h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
+        avatar(p, "sm"), h("span", { class: "guest-name", text: p.name }))))
       : h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
         avatar(p, "sm"), h("span", { class: "guest-name", text: p.name }),
         canManageGuests() || p.id === me?.id ? h("button", {
@@ -1167,9 +1168,12 @@ async function viewParty(partyId) {
     $deletedList.replaceChildren(...deleted.map(deletedRow));
 
 
-    const img = songs.find((s) => s.image)?.image;
-    $collage.className = "pt-thumb";
-    $collage.replaceChildren(img ? h("img", { src: img, alt: "" }) : h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤"));
+    // Album art montage: 1, 2 side by side, or a 2×2 grid.
+    const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
+    const shown = imgs.length === 3 ? imgs.slice(0, 2) : imgs;
+    $collage.className = `pt-thumb n${shown.length}`;
+    $collage.replaceChildren(...(shown.length ? shown.map((u) => h("img", { src: u, alt: "" }))
+      : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
 
     if (party.spotify_playlist_id) {
       $openSpotify.href = `https://open.spotify.com/playlist/${party.spotify_playlist_id}`;
