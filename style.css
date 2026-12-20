@@ -335,8 +335,8 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 }
 .me-btn:hover { border-color: var(--muted); }
 /* neon look for the name badge and the profile panel */
-.me-btn { background: rgba(0, 0, 0, 0.55); border: 2px solid #00e5ff; box-shadow: 0 0 12px rgba(0, 229, 255, 0.4), inset 0 0 8px rgba(0, 229, 255, 0.15); }
-.me-btn:hover { border-color: #7ff3ff; }
+.me-btn { background: rgba(0, 0, 0, 0.55); border: 2px solid var(--pc, #00e5ff); box-shadow: 0 0 12px color-mix(in srgb, var(--pc, #00e5ff) 45%, transparent), inset 0 0 8px color-mix(in srgb, var(--pc, #00e5ff) 18%, transparent); }
+.me-btn:hover { border-color: var(--pc, #00e5ff); box-shadow: 0 0 18px color-mix(in srgb, var(--pc, #00e5ff) 65%, transparent); }
 .me-btn .me-name { font-family: "Tilt Neon", var(--font); font-weight: 400; font-size: 17px; text-shadow: 0 0 8px var(--pc); }
 .owner-badge { background: #ffb020; color: #1a1000; box-shadow: 0 0 10px rgba(255, 176, 32, 0.6); }
 .profile { background: #0b0a0a; border: 2px solid #00e5ff; box-shadow: 0 0 22px rgba(0, 229, 255, 0.4), inset 0 0 14px rgba(0, 229, 255, 0.12); }
@@ -468,7 +468,8 @@ body.landing .brand { font-family: "Tilt Neon", var(--font); font-weight: 400; c
 }
 .neon-card .field { border-color: rgba(0, 229, 255, 0.5); background: #05090c; }
 body.landing .btn-accent { background: #ffb020; color: #1a1000; box-shadow: 0 0 22px rgba(255, 176, 32, 0.6); }
-body.landing .party-list { background: rgba(0, 0, 0, 0.5); }
+body.landing .new-party { background: rgba(0, 0, 0, 0.5); }
+.new-party .field { background: #05090c; }
 body.landing .card h2 { font-family: "Tilt Neon", sans-serif; font-weight: 400; color: #ffe9b0; text-shadow: 0 0 10px #ffb020; }
 body.landing .party-row { background: rgba(0, 0, 0, 0.5); border-color: rgba(255, 176, 32, 0.35); }
 @keyframes neon-flick { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: 0.35; } }
@@ -490,5 +491,5 @@ body.landing .brand { visibility: hidden; }
   font-weight: 600; padding: 6px 0 0; cursor: pointer; text-align: left;
 }
 .more-av:hover { color: var(--text); }
-.switch-btn { background: rgba(0, 0, 0, 0.55); border: 2px solid rgba(0, 229, 255, 0.5); padding: 9px 14px; }
-.switch-btn:hover { border-color: #7ff3ff; }
+.switch-btn { background: none; border: 0; color: var(--muted); font-weight: 500; padding: 9px 8px; }
+.switch-btn:hover { color: var(--text); background: none; }
