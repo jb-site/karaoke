@@ -731,8 +731,27 @@ function viewLanding() {
   renderPartyList($parties, $archived);
 }
 
+// Album art montage of up to 4 covers: 1 fills it, 2 side by side, 3 = one big + two stacked, 4 = a 2×2 grid.
+function montage(imgs, extra = "") {
+  return h("div", { class: `pt-thumb n${imgs.length} ${extra}`, "aria-hidden": "true" },
+    ...(imgs.length ? imgs.map((u) => h("img", { src: u, alt: "", loading: "lazy" }))
+      : [h("div", { class: "collage-empty" }, "🎤")]));
+}
+
+// A random pick of up to 4 different covers.
+const randomCovers = (imgs) => [...new Set(imgs.filter(Boolean))]
+  .map((u) => [Math.random(), u]).sort((a, b) => a[0] - b[0]).slice(0, 4).map((x) => x[1]);
+
 async function renderPartyList($box, $archBox) {
-  const { data, error } = await db.rpc("list_parties");
+  const [{ data, error }, { data: covers }] = await Promise.all([
+    db.rpc("list_parties"),
+    db.from("songs").select("party_id, image").is("deleted_at", null),
+  ]);
+  const coversOf = new Map();
+  for (const c of covers ?? []) {
+    if (!coversOf.has(c.party_id)) coversOf.set(c.party_id, []);
+    coversOf.get(c.party_id).push(c.image);
+  }
   if (error || !data?.length) { $box.replaceChildren(); $archBox.replaceChildren(); return; }
   const active = data.filter((p) => !p.archived);
   const archived = data.filter((p) => p.archived);
@@ -752,7 +771,7 @@ async function renderPartyList($box, $archBox) {
     const href = isOwner() ? `./?p=${p.id}#host=${p.host_key}` : `./?p=${p.id}`;
     const nameLink = h("a", { class: "p-name", href, text: p.name });
     const main = h("div", { class: "track-text" }, nameLink, h("div", { class: "t-meta", text: meta }));
-    const $row = h("div", { class: "party-row" }, main);
+    const $row = h("div", { class: "party-row" }, montage(randomCovers(coversOf.get(p.id) ?? []), "sm"), main);
 
     function startRename() {
       const field = h("input", { class: "field field-sm", value: p.name, maxlength: "80", "aria-label": "New name" });
@@ -839,7 +858,7 @@ async function viewParty(partyId) {
   const guestLink = `${CONFIG.REDIRECT_URI}?p=${partyId}`;
 
   // --- left column: party card (+ host panel) ---
-  const $collage = h("div", { class: "collage" });
+  let $collage = h("div", { class: "pt-thumb" });
   const $count = h("p", { class: "muted" });
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
@@ -1202,9 +1221,7 @@ async function viewParty(partyId) {
     for (const u of songs.map((s) => s.image)) if (u && !coverRank.has(u)) coverRank.set(u, Math.random());
     const shown = [...new Set(songs.map((s) => s.image).filter(Boolean))]
       .sort((a, b) => coverRank.get(a) - coverRank.get(b)).slice(0, 4);
-    $collage.className = `pt-thumb n${shown.length}`;
-    $collage.replaceChildren(...(shown.length ? shown.map((u) => h("img", { src: u, alt: "" }))
-      : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
+    $collage.replaceWith($collage = montage(shown));
 
     if (party.spotify_playlist_id) {
       $openSpotify.href = `https://open.spotify.com/playlist/${party.spotify_playlist_id}`;
