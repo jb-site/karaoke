@@ -1,6 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
+import { VIBES, LEVELS, byVibe, likeTheList } from "./ideas.js";
 
 // ---------- helpers ----------
 
@@ -565,27 +566,17 @@ async function matchSpotify(track) {
 const spotifyIdOf = (s) => s.spotify_id || (/^[A-Za-z0-9]{22}$/.test(s.track_id) ? s.track_id : null);
 const appleUrlOf = (s) => (s.track_id?.startsWith("am:") ? `https://music.apple.com/gb/song/${s.track_id.slice(3)}` : null);
 
-const CLASSICS = [
-  ["Don't Stop Believin'", "Journey"],
-  ["Bohemian Rhapsody", "Queen"],
-  ["Mr. Brightside", "The Killers"],
-  ["Dancing Queen", "ABBA"],
-  ["I Will Survive", "Gloria Gaynor"],
-  ["Livin' On A Prayer", "Bon Jovi"],
-];
-
-async function loadClassics() {
-  const cached = store.get("classics-am");
-  if (cached && cached.at > Date.now() - 7 * 864e5 && cached.tracks.length) return cached.tracks;
-  const results = await Promise.all(CLASSICS.map(async ([t, a]) => {
-    try {
-      const r = await searchApple(`${t} ${a}`);
-      return r.find((x) => norm(x.artist).includes(norm(a))) ?? r[0] ?? null;
-    } catch { return null; }
-  }));
-  const tracks = results.filter((t, i) => t && results.findIndex((x) => x?.id === t.id) === i);
-  if (tracks.length) store.set("classics-am", { at: Date.now(), tracks });
-  return tracks;
+// Find an idea from ideas.js in the Apple catalogue. Remembered, so each song is looked up once.
+async function findIdea(idea) {
+  const key = `idea:${norm(idea.title + idea.artist)}`;
+  const hit = store.get(key);
+  if (hit && hit.at > Date.now() - 30 * 864e5) return hit.track;
+  const artist = mainArtist(idea.artist);
+  const r = await searchApple(`${cleanTitle(idea.title)} ${artist}`);
+  const track = r.find((x) => norm(x.artist).includes(norm(artist)) && norm(cleanTitle(x.title)) === norm(cleanTitle(idea.title)))
+    ?? r.find((x) => norm(x.artist).includes(norm(artist))) ?? null;
+  if (track) store.set(key, { at: Date.now(), track });
+  return track;
 }
 
 // ---------- Spotify login for the host (PKCE, no secret needed) ----------
@@ -987,17 +978,39 @@ async function viewParty(partyId) {
     enterkeyhint: "search", "aria-label": "Search songs",
   });
   const $results = h("div", { class: "results" });
-  const $classicsGrid = h("div", { class: "grid2" });
+  // "Need ideas?": songs by vibe, or like the ones already on the list.
   let ideasOpen = false;
-  const $classics = h("div", { class: "classics", hidden: true }, $classicsGrid);
+  let ideasTab = "vibe";
+  let vibe = store.get("idea-vibe") ?? VIBES[0][0];
+  let ideaRows = []; // [{ track, idea, because }]
+  let ideasSeq = 0;
+  let likeKey = "";
+  const $ideaGrid = h("div", { class: "grid2" });
+  const $ideaNote = h("p", { class: "muted small", hidden: true });
+  const $vibeChips = h("div", { class: "vibe-chips" });
+  const $ideaTitle = h("h3", { class: "idea-title" });
+  const tabBtns = [["vibe", "By vibe"], ["like", "Like tonight's songs"]].map(([v, label]) =>
+    h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { ideasTab = v; loadIdeas(); } }, label));
+  const $ideas = h("div", { class: "ideas", hidden: true },
+    h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
+    $vibeChips,
+    h("div", { class: "row idea-head" }, $ideaTitle,
+      h("button", { class: "linkish quiet", type: "button", onclick: () => loadIdeas() }, "Shuffle")),
+    $ideaNote, $ideaGrid);
   const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
-    onclick: () => { ideasOpen = !ideasOpen; $ideasBtn.setAttribute("aria-expanded", String(ideasOpen)); $ideasBtn.textContent = ideasOpen ? "Hide ideas" : "Need ideas?"; renderResults(); } }, "Need ideas?");
+    onclick: () => {
+      ideasOpen = !ideasOpen;
+      $ideasBtn.setAttribute("aria-expanded", String(ideasOpen));
+      $ideasBtn.textContent = ideasOpen ? "Hide ideas" : "Need ideas?";
+      $ideas.hidden = !ideasOpen;
+      if (ideasOpen) loadIdeas();
+    } }, "Need ideas?");
 
   const addCard = h("section", { class: "card add-card" },
     h("h2", { text: "Add a song" }),
     $join,
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
-    $results, $ideasBtn, $classics);
+    $results, $ideasBtn, $ideas);
 
   // --- right column: the list ---
   const $list = h("ol", { class: "songs" });
@@ -1039,24 +1052,60 @@ async function viewParty(partyId) {
     return btn;
   }
 
-  function trackRow(track, compact = false) {
+  function trackRow(track, compact = false, extra = null) {
     const meta = [track.album, track.year].filter(Boolean).join(" · ");
     return h("div", { class: `track ${compact ? "compact" : ""}` },
       playCover(track),
       h("div", { class: "track-text" },
         h("div", { class: "t-title", text: track.title }),
         h("div", { class: "t-artist", text: track.artist }),
-        !compact && meta ? h("div", { class: "t-meta", text: meta }) : null),
+        !compact && meta ? h("div", { class: "t-meta", text: meta }) : null,
+        extra),
       addButton(track));
   }
 
+  function renderIdeas() {
+    tabBtns.forEach((b) => b.classList.toggle("on", b.dataset.v === ideasTab));
+    $vibeChips.hidden = ideasTab !== "vibe";
+    $vibeChips.replaceChildren(...VIBES.map(([v, label, color]) => h("button", {
+      class: `vibe-chip ${v === vibe ? "on" : ""}`, type: "button", style: `--c: ${color}`, "aria-pressed": String(v === vibe),
+      onclick: () => { vibe = v; store.set("idea-vibe", v); loadIdeas(); },
+    }, label)));
+    const v = VIBES.find((x) => x[0] === vibe);
+    $ideaTitle.textContent = ideasTab === "vibe" ? v[1] : "You might like";
+    $ideaTitle.style.setProperty("--c", ideasTab === "vibe" ? v[2] : "var(--neon)");
+    $ideaGrid.replaceChildren(...ideaRows.map(({ track, idea, because }) => trackRow(track, true,
+      because ? h("div", { class: "t-why", text: `Because ${because.requested_by} picked ${because.title}` })
+        : h("span", { class: "level", text: LEVELS[idea.level] }))));
+  }
+
+  async function loadIdeas() {
+    const seq = ++ideasSeq;
+    const picks = ideasTab === "vibe" ? byVibe(vibe, songs) : likeTheList(songs);
+    likeKey = songs.map((s) => s.id).join();
+    $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
+    $ideaNote.textContent = "Add a few songs first, then ideas like them show up here.";
+    ideaRows = [];
+    renderIdeas();
+    $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
+    const found = await Promise.all(picks.map(async (p) => {
+      try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
+    }));
+    if (seq !== ideasSeq) return;
+    ideaRows = found.filter(Boolean);
+    renderIdeas();
+    if (!ideaRows.length && !(ideasTab === "like" && !songs.length)) {
+      $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try Shuffle in a moment." }));
+    }
+  }
+
   let lastResults = [];
-  let classics = [];
   function renderResults() {
     $results.replaceChildren(...lastResults.map((t) => trackRow(t)));
-    $classicsGrid.replaceChildren(...classics.map((t) => trackRow(t, true)));
-    $classics.hidden = !ideasOpen || !classics.length;
-    $ideasBtn.hidden = !classics.length;
+    if (!ideasOpen) return;
+    // "Like tonight's songs" follows the list; otherwise just refresh the Add buttons.
+    if (ideasTab === "like" && likeKey !== songs.map((s) => s.id).join()) loadIdeas();
+    else if (ideaRows.length) renderIdeas();
   }
 
   let searchSeq = 0;
@@ -1269,7 +1318,6 @@ async function viewParty(partyId) {
 
   onPeopleChange = () => { renderGuests(); renderList(); refresh(); };
   await refresh();
-  loadClassics().then((t) => { classics = t; renderResults(); });
 
   // Live updates from everyone else.
   const channel = db.channel(`party-${partyId}`)
