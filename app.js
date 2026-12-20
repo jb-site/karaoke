@@ -269,6 +269,7 @@ function renderMe() {
   $me.replaceChildren(h("button", { class: "me-btn", type: "button", style: `--pc:${me.color}`, "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
     avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
     isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null),
+    isOwner() ? h("button", { class: "switch-btn", type: "button", title: "Manage users", "aria-label": "Manage users", onclick: openPeopleManager }, "⚙ Manage") : null,
     h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch"));
 }
 
@@ -365,25 +366,90 @@ async function renamePerson(p, name) {
   return null;
 }
 
-function openPeopleManager() {
+const COLOR_NAMES = { "#ff1744": "Red", "#ff6d00": "Orange", "#c69c6d": "Tan", "#ffea00": "Yellow", "#c6ff00": "Lime",
+  "#00e676": "Green", "#1de9b6": "Mint", "#00e5ff": "Cyan", "#40c4ff": "Sky", "#2979ff": "Blue", "#7c4dff": "Violet",
+  "#d500f9": "Purple", "#f50057": "Magenta", "#ff80ab": "Pink", "#ffffff": "White" };
+
+// Owner only: everyone on one screen. Name, avatar, colour and parties all edit in place.
+async function openPeopleManager() {
   if (!isOwner()) return;
-  const close = () => { $overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const close = () => { $overlay.remove(); document.removeEventListener("keydown", onKey); onPeopleChange(); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onKey);
+  const $body = h("div", { class: "people-manage" }, h("p", { class: "muted", text: "Loading…" }));
   const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
-    h("div", { class: "card profile", role: "dialog", "aria-label": "Manage users" },
+    h("div", { class: "card profile people-admin", role: "dialog", "aria-label": "Manage users" },
       h("div", { class: "row r-top" },
         h("p", { class: "eyebrow", text: "Manage users" }),
         h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕")),
-      peopleManager()));
+      $body));
   document.body.append($overlay);
-}
 
-// Owner only: rename or delete anyone.
-function peopleManager() {
-  const $box = h("div", { class: "people-manage" });
+  const [{ data: parties }, { data: guestRows }] = await Promise.all([
+    db.rpc("list_parties"), db.from("party_guests").select("party_id, person_id"),
+  ]);
+  const active = (parties ?? []).filter((p) => !p.archived);
+  const guestSet = new Set((guestRows ?? []).map((g) => `${g.party_id}:${g.person_id}`));
+
+  async function setLook(p, look) {
+    const { data, error } = await db.rpc("set_person_look", { p_id: p.id, p_color: look.color ?? null, p_avatar: look.avatar ?? null });
+    if (error || !data?.[0]) { toast(/taken/.test(error?.message ?? "") ? "Someone else has that one" : "Couldn't save. Try again."); return render(); }
+    people = people.map((x) => (x.id === p.id ? { ...x, ...data[0] } : x));
+    if (me.id === p.id) { Object.assign(me, data[0]); renderMe(); }
+    render();
+  }
+
+  function row(p) {
+    const avOwner = new Map(people.filter((x) => x.id !== p.id).map((x) => [x.avatar, x.name]));
+    const colOwner = new Map(people.filter((x) => x.id !== p.id).map((x) => [x.color, x.name]));
+    const $name = h("input", { class: "field field-sm pa-name", value: p.name, maxlength: "40", "aria-label": `Name for ${p.name}`, style: `--pc:${p.color}` });
+    const saveName = async () => {
+      const n = $name.value.replace(/\s+/g, " ").trim();
+      if (!n || n === p.name) { $name.value = p.name; return; }
+      const err = await renamePerson(p, n);
+      if (err) { toast(err); $name.value = p.name; } else { toast(`Renamed to ${n}`); render(); }
+    };
+    $name.addEventListener("keydown", (e) => { if (e.key === "Enter") $name.blur(); if (e.key === "Escape") { $name.value = p.name; $name.blur(); } });
+    $name.addEventListener("change", saveName);
+    const $av = h("select", { class: "field field-sm pa-av", "aria-label": `Avatar for ${p.name}`,
+      onchange: (e) => setLook(p, { avatar: e.target.value }) },
+      [...new Set([p.avatar, ...AVATARS])].map((a) => h("option", { value: a, selected: a === p.avatar, disabled: avOwner.has(a),
+        text: avOwner.has(a) ? `${a}  ${avOwner.get(a)}` : a })));
+    const $col = h("select", { class: "field field-sm pa-col", "aria-label": `Colour for ${p.name}`, style: `--pc:${p.color}`,
+      onchange: (e) => setLook(p, { color: e.target.value }) },
+      [...new Set([p.color, ...COLORS])].map((c) => h("option", { value: c, selected: c === p.color, disabled: colOwner.has(c),
+        text: `${COLOR_NAMES[c] ?? c}${colOwner.has(c) ? ` (${colOwner.get(c)})` : ""}` })));
+    const $parties = h("div", { class: "pa-parties" }, active.map((party) => {
+      const k = `${party.id}:${p.id}`;
+      const on = guestSet.has(k);
+      return h("button", { class: `pa-party ${on ? "on" : ""}`, type: "button", "aria-pressed": String(on),
+        title: on ? `Take ${p.name} off ${party.name}` : `Add ${p.name} to ${party.name}`,
+        onclick: async () => {
+          const { error } = await db.rpc("set_guest", { p_party: party.id, p_person: p.id, p_here: !on });
+          if (error) return toast("That didn't work. Try again.");
+          if (on) guestSet.delete(k); else guestSet.add(k);
+          render();
+        } }, on ? `✓ ${party.name}` : party.name);
+    }));
+    let armed = false;
+    const $del = p.id === me.id ? h("span", { class: "pa-del" }) : h("button", {
+      class: "btn btn-ghost btn-sm btn-danger pa-del", type: "button", "aria-label": `Delete ${p.name}`,
+      onclick: async (e) => {
+        if (!armed) { armed = true; e.target.textContent = "Sure?"; setTimeout(() => { armed = false; e.target.textContent = "Delete"; }, 3000); return; }
+        const { error } = await db.rpc("delete_person", { p_id: p.id });
+        if (error) return toast("Couldn't delete. Try again.");
+        people = people.filter((x) => x.id !== p.id);
+        toast(`Deleted ${p.name}`);
+        render();
+      } }, "Delete");
+    return h("div", { class: "pa-row", style: `--pc:${p.color}` },
+      h("div", { class: "pa-who" }, avatar(p), $name,
+        isTestName(p.name) ? h("span", { class: "pill pm-test", title: "Test name: only you see it", text: "test" }) : null),
+      h("div", { class: "pa-look" }, $av, h("span", { class: "pa-dot", "aria-hidden": "true" }), $col),
+      $parties, $del);
+  }
+
   function render() {
-    const others = people.filter((p) => p.id !== me.id);
     const $new = h("input", { class: "field field-sm", placeholder: "New person's name", maxlength: "40", "aria-label": "New person's name" });
     const create = async () => {
       const n = $new.value.replace(/\s+/g, " ").trim();
@@ -391,53 +457,17 @@ function peopleManager() {
       if (isAnyone(n)) return toast("Pick a real name");
       if (personByName(n)) return toast(`${personByName(n).name} is already on the list`);
       try { await registerPerson(n); } catch { return toast("Couldn't add them. Try again."); }
-      toast(`Added ${n}. They'll see their name on "Who are you?"`);
-      onPeopleChange();
+      toast(`Added ${n}`);
       render();
     };
     $new.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
-    $box.replaceChildren(
-      h("p", { class: "small muted", text: "Only you see this. Add people ahead of time, then add them to a party's guest list from that party's page. Deleting someone keeps their songs." }),
+    const list = [...people].sort((a, b) => (b.id === me.id) - (a.id === me.id) || a.name.localeCompare(b.name));
+    $body.replaceChildren(
+      h("p", { class: "small muted", text: "Only you see this. Changes save as you make them. Tap a party to add or remove someone. Deleting someone keeps their songs." }),
       h("div", { class: "row pm-new" }, $new, h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: create }, "Add person")),
-      others.length ? h("div", { class: "pm-rows" }, others.map(row)) : h("p", { class: "muted small", text: "No one else yet." }));
-  }
-  function row(p) {
-    const $row = h("div", { class: "pm-row" });
-    let armed = false;
-    const show = () => $row.replaceChildren(...[avatar(p, "sm"),
-      h("span", { class: "pm-name", style: `--pc:${p.color}`, text: p.name }),
-      isTestName(p.name) ? h("span", { class: "pill pm-test", title: "Test name: only you see it", text: "test" }) : null,
-      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: edit }, "Rename"),
-      h("button", { class: "btn btn-ghost btn-sm btn-danger", type: "button", onclick: async (e) => {
-        if (!armed) { armed = true; e.target.textContent = "Tap to confirm"; setTimeout(() => { armed = false; e.target.textContent = "Delete"; }, 3000); return; }
-        const { error } = await db.rpc("delete_person", { p_id: p.id });
-        if (error) return toast("Couldn't delete. Try again.");
-        people = people.filter((x) => x.id !== p.id);
-        toast(`Deleted ${p.name}`);
-        onPeopleChange();
-        render();
-      } }, "Delete")].filter(Boolean));
-    function edit() {
-      const f = h("input", { class: "field field-sm", value: p.name, maxlength: "40", "aria-label": `New name for ${p.name}` });
-      const go = async () => {
-        const n = f.value.replace(/\s+/g, " ").trim();
-        if (!n || n === p.name) return show();
-        const err = await renamePerson(p, n);
-        if (err) return toast(err);
-        p = people.find((x) => x.id === p.id) ?? p;
-        render();
-      };
-      f.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") show(); });
-      $row.replaceChildren(avatar(p, "sm"), f,
-        h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: go }, "Save"),
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: show }, "Cancel"));
-      f.focus(); f.select();
-    }
-    show();
-    return $row;
+      h("div", { class: "pa-rows" }, list.map(row)));
   }
   render();
-  return $box;
 }
 
 // Hook for the current view to repaint names when someone changes colour.

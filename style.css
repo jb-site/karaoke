@@ -504,3 +504,29 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .seg-btn.on { box-shadow: 0 0 12px rgba(255, 176, 32, 0.5); }
 .pill { box-shadow: 0 0 10px rgba(255, 176, 32, 0.3); }
 .num { font-family: var(--sign); font-size: 18px; color: var(--neon); text-shadow: 0 0 8px rgba(0, 229, 255, 0.7); }
+
+/* owner: manage users table */
+.profile.people-admin { width: min(1040px, 100%); }
+.pa-rows { display: grid; gap: 8px; }
+.pa-row {
+  display: grid; grid-template-columns: minmax(180px, 1.2fr) auto minmax(160px, 2fr) auto; gap: 12px; align-items: center;
+  padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid color-mix(in srgb, var(--pc) 30%, transparent);
+}
+.pa-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pa-name { flex: 1; min-width: 0; color: var(--pc); font-weight: 700; }
+.pa-look { display: flex; align-items: center; gap: 6px; }
+.pa-av { width: 64px; font-size: 18px; padding: 6px 8px; }
+.pa-col { width: 140px; }
+.pa-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pc); box-shadow: 0 0 8px var(--pc); flex: none; }
+.pa-parties { display: flex; flex-wrap: wrap; gap: 6px; }
+.pa-party {
+  font: inherit; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; cursor: pointer;
+  background: none; color: var(--muted); border: 1px dashed var(--line);
+}
+.pa-party.on { color: var(--pc); border: 1px solid var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); }
+.pa-del { min-width: 70px; }
+@media (max-width: 760px) {
+  .pa-row { grid-template-columns: 1fr auto; }
+  .pa-parties { grid-column: 1 / -1; }
+}
