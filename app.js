@@ -170,7 +170,7 @@ const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 
 const OWNER = "Jon";
 // Shown in spectrum order.
-const COLORS = ["#fa5252","#ff922b","#c69c6d","#ffd43b","#a9e34b","#40c057","#38d9a9","#15aabf","#74c0fc","#4c6ef5","#9775fa","#be4bdb","#d6336c","#f783ac","#f8f9fa"];
+const COLORS = ["#ff1744","#ff6d00","#c69c6d","#ffea00","#c6ff00","#00e676","#1de9b6","#00e5ff","#40c4ff","#2979ff","#7c4dff","#d500f9","#f50057","#ff80ab","#ffffff"];
 // Music ones first: the picker shows 3 rows, then "More avatars".
 const AVATARS = ["🎤","🎧","🎸","🎷","🎺","🎻","🎹","🥁","🪕","🪗","🪘","🪇","🪈","🎼","🎵","🎶","📻","💿","📀","🪩","🔊","🕺","💃","🎙️","🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬","🐱","🐶","🐰","🐻","🐲","🐷","🐮","🐔","🦆","🦩","🦜","🐳","🦈","🦀","🦔","🦥","🦦","🦘","🐺","🐗","🦓","🦒","🐘","👽","🤖","👻","🤠","😎","🥳","🧙","🧛","🧜","🦸","🥷","👑","💎","🌟","🔥","🌈","🍕","🍩","🌮","🍉","🌵","🌻","🍄","🚀","⚡"];
 
@@ -249,10 +249,18 @@ function nameTags(names) {
 
 const $me = document.getElementById("me");
 // Hand the device to someone else: back to "Who are you?", same page.
+// No page reload: it's instant, which matters with a queue of people at one laptop.
 function switchUser() {
+  document.querySelectorAll(".overlay").forEach((o) => o.remove());
   store.del("meId");
-  location.reload();
+  me = null;
+  renderMe();
+  route();
+  scrollTo(0, 0);
 }
+
+// Each view can leave cleanup here (live-update channels, listeners) for when we move on.
+let leaveView = () => {};
 
 function renderMe() {
   const $foot = document.getElementById("owner-links");
@@ -270,7 +278,7 @@ function openProfile({ welcome = false } = {}) {
   if (!me) return;
   let look = { color: me.color, avatar: me.avatar };
   const AV_ROWS = 24; // 3 rows of 8
-  let moreAv = AVATARS.indexOf(me.avatar) >= AV_ROWS;
+  let moreAv = false; // always start at 3 rows; your current one is in the preview above
   const $nameField = h("input", { class: "field field-sm", value: me.name, maxlength: "40", "aria-label": "Your name",
     oninput: () => render() });
   const $preview = h("div", { class: "profile-preview" });
@@ -1231,7 +1239,7 @@ async function viewParty(partyId) {
   loadClassics().then((t) => { classics = t; renderResults(); });
 
   // Live updates from everyone else.
-  db.channel(`party-${partyId}`)
+  const channel = db.channel(`party-${partyId}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "party_guests" }, refresh)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
@@ -1240,7 +1248,9 @@ async function viewParty(partyId) {
     })
     .subscribe();
   // Catch up when a phone wakes back up.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  const onVisible = () => { if (!document.hidden) refresh(); };
+  document.addEventListener("visibilitychange", onVisible);
+  leaveView = () => { db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); };
 
   // Back from Spotify login: carry on creating the playlist.
   if (isHost && sessionStorage.getItem("spotifyResume")) {
@@ -1293,6 +1303,8 @@ async function main() {
 }
 
 function route() {
+  leaveView();
+  leaveView = () => {};
   document.body.classList.remove("landing");
   discoOff();
   if (!me) return viewWhoAreYou();
