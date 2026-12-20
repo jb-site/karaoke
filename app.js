@@ -1081,9 +1081,16 @@ async function viewParty(partyId) {
     const v = VIBES.find((x) => x[0] === vibe);
     $ideaTitle.textContent = ideasTab === "vibe" ? v[1] : "You might like";
     $ideaTitle.style.setProperty("--c", ideasTab === "vibe" ? v[2] : "var(--neon)");
-    $ideaGrid.replaceChildren(...ideaRows.map(({ track, idea, because }) => trackRow(track, true,
-      because ? h("div", { class: "t-why", text: `Because ${because.requested_by} picked ${because.title}` })
-        : h("span", { class: "level", text: LEVELS[idea.level] }))));
+    $ideaGrid.replaceChildren(...ideaRows.map(({ track, idea, because }) => {
+      const row = trackRow(track, true,
+        because ? h("div", { class: "t-why", text: `Because ${because.requested_by} picked ${because.title}` }) : null);
+      // The level sits after the song name, to keep each row short.
+      if (!because) {
+        const t = row.querySelector(".t-title");
+        t.replaceChildren(h("span", { class: "t-name", text: track.title }), h("span", { class: "level", text: LEVELS[idea.level] }));
+      }
+      return row;
+    }));
   }
 
   async function loadIdeas() {
