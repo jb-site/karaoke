@@ -843,12 +843,17 @@ async function viewParty(partyId) {
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
 
-  const partyCard = h("section", { class: "card party-card" },
+  let shareOpen = false;
+  const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false",
+    onclick: () => { shareOpen = !shareOpen; sharePanel.hidden = !shareOpen; $inviteBtn.setAttribute("aria-expanded", String(shareOpen)); if (shareOpen) sharePanel.scrollIntoView({ behavior: "smooth", block: "nearest" }); } }, "Invite friends");
+  const partyTop = h("section", { class: "party-top" },
     $collage,
-    h("div", {},
-      h("p", { class: "eyebrow", text: "Tonight's setlist" }),
+    h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
-      $count,
+      $count),
+    h("div", { class: "row wrap pt-actions" },
+      $inviteBtn,
+      h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette() }, "Song roulette"),
       $openSpotify));
 
   // --- guest list: who's at this party ---
@@ -860,10 +865,11 @@ async function viewParty(partyId) {
     const { error } = await db.rpc("set_guest", { p_party: partyId, p_person: person.id, p_here: here });
     if (error) { toast("That didn't work. Try again."); return false; }
     if (here) guestIds.add(person.id); else guestIds.delete(person.id);
-    renderGuests(); renderPicker(); renderJoin();
+    renderGuests(); renderJoin(); renderList();
     return true;
   }
   const $guests = h("section", { class: "card guests-card" });
+  let editingGuests = false;
   function renderGuests() {
     const list = guests().sort((a, b) => a.name.localeCompare(b.name));
     const addable = people.filter((p) => !guestIds.has(p.id) && (isOwner() || !isTestName(p.name)))
@@ -887,27 +893,28 @@ async function viewParty(partyId) {
         h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: go }, "Add"),
         h("datalist", { id: "guest-options" }, addable.map((p) => h("option", { value: p.name }))));
     }
+    const canEdit = canManageGuests() || amGuest();
     $guests.replaceChildren(
-      h("div", { class: "row list-head" }, h("h2", { text: "Who's here" }), h("span", { class: "pill", text: String(list.length) })),
-      list.length ? h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
+      h("div", { class: "row guests-head" }, h("h2", { text: "Who's here" }),
+        canEdit ? h("button", { class: "linkish quiet", type: "button", onclick: () => { editingGuests = !editingGuests; renderGuests(); } }, editingGuests ? "Done" : "Edit") : null),
+      !list.length ? h("p", { class: "muted small", text: "No one yet." })
+      : !editingGuests ? h("div", { class: "guest-faces" }, list.map((p) => h("span", { class: "face", style: `--pc:${p.color}`, title: p.name }, avatar(p, "sm"))))
+      : h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
         avatar(p, "sm"), h("span", { class: "guest-name", text: p.name }),
         canManageGuests() || p.id === me?.id ? h("button", {
           class: "chip-x", type: "button", "aria-label": p.id === me?.id ? "Leave this party" : `Remove ${p.name}`,
           title: p.id === me?.id ? "Leave" : "Remove", onclick: () => setGuest(p, false),
-        }, "×") : null)))
-        : h("p", { class: "muted small", text: "No one yet." }),
+        }, "×") : null))),
       h("div", { class: "row wrap guest-actions" },
         me && !amGuest() ? h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join this party") : null,
-        $add));
+        editingGuests ? $add : null));
   }
 
-  let hostPanel = null;
   let $syncBtn = null;
-  if (isHost) {
-    $syncBtn = h("button", { class: "btn btn-accent", onclick: onSync });
-    hostPanel = h("section", { class: "card host-card" },
-      h("h2", { text: "Share with the group" }),
-      h("p", { class: "muted", text: "Anyone with this link can add songs. No Spotify account needed." }),
+  if (isHost) $syncBtn = h("button", { class: "btn btn-ghost", onclick: onSync });
+  const sharePanel = h("section", { class: "card host-card", hidden: true },
+      h("h2", { text: "Invite friends" }),
+      h("p", { class: "muted", text: "Anyone with this link can add songs." }),
       h("div", { class: "linkbox", text: guestLink.replace(/^https:\/\//, "") }),
       h("div", { class: "row wrap" },
         h("a", {
@@ -920,7 +927,7 @@ async function viewParty(partyId) {
           class: "btn btn-ghost",
           onclick: () => navigator.share({ title: party.name, text: "Add your karaoke songs 🎤", url: guestLink }).catch(() => {}),
         }, "More options") : null),
-      h("hr"),
+      ...(isHost ? [h("hr"),
       h("h2", { text: "Spotify playlist" }),
       h("p", { class: "muted", text: "Creates the playlist in your Spotify. Press again any time to bring it up to date." }),
       $syncBtn,
@@ -931,8 +938,7 @@ async function viewParty(partyId) {
       h("button", {
         class: "linkish",
         onclick: () => copy(`${guestLink}#host=${hostKey}`, "Host link copied"),
-      }, "Copy my host link"));
-  }
+      }, "Copy my host link")] : []));
 
   // --- right column: add songs ---
   const myName = () => me?.name ?? "";
@@ -943,53 +949,22 @@ async function viewParty(partyId) {
     $join.replaceChildren(h("span", { text: "Are you at this party?" }),
       h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join"));
   }
-  // Who sings? Me (default), Anyone, or pick from this party's guests.
-  let singMode = "me";
-  let picked = [];
-  const $picker = h("div", { class: "picker" });
-  const togglePick = (n) => {
-    const i = picked.findIndex((x) => sameName(x, n));
-    if (i >= 0) picked.splice(i, 1); else if (picked.length < 10) picked.push(n);
-    renderPicker();
-  };
-  function renderPicker() {
-    const modes = [["me", "Me"], ["anyone", "🎲 Anyone"], ["pick", singMode === "pick" ? "Someone else ▴" : "Someone else ▾"]];
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Who sings?" }, modes.map(([m, label]) =>
-      h("button", { class: `seg-btn ${singMode === m ? "on" : ""}`, type: "button", "aria-pressed": String(singMode === m),
-        onclick: () => { singMode = m; renderPicker(); } }, label)));
-    const head = h("div", { class: "row picker-head" }, h("span", { class: "label", text: "Who sings?" }), seg);
-    if (singMode !== "pick") return $picker.replaceChildren(head);
-    // This party's guests (add more in Who's here). Me first, for duets.
-    const names = guests().map((p) => p.name);
-    if (me && !names.some((x) => sameName(x, me.name))) names.push(me.name);
-    for (const n of picked) if (!names.some((x) => sameName(x, n))) names.push(n);
-    names.sort((a, b) => (sameName(b, myName()) - sameName(a, myName())) || a.localeCompare(b));
-    $picker.replaceChildren(head, h("div", { class: "pick-panel" },
-      h("div", { class: "pick-people" }, names.map((n) => {
-        const on = picked.some((x) => sameName(x, n));
-        return h("button", { class: `person-chip ${on ? "on" : ""}`, type: "button", style: `--pc:${colorOf(n)}`,
-          "aria-pressed": String(on), onclick: () => togglePick(n) },
-          h("span", { "aria-hidden": "true", text: avatarOf(n) ?? "＋" }), h("span", { text: sameName(n, myName()) ? `${n} (me)` : n }));
-      })),
-      h("p", { class: "hint muted", text: "Tap more than one for a duet." })));
-  }
-
   const $search = h("input", {
     class: "field search", type: "search", placeholder: "Song or artist", autocomplete: "off",
     enterkeyhint: "search", "aria-label": "Search songs",
   });
   const $results = h("div", { class: "results" });
   const $classicsGrid = h("div", { class: "grid2" });
-  const $classics = h("div", { class: "classics", hidden: true },
-    h("p", { class: "eyebrow", text: "Or one of the classics" }), $classicsGrid);
+  let ideasOpen = false;
+  const $classics = h("div", { class: "classics", hidden: true }, $classicsGrid);
+  const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
+    onclick: () => { ideasOpen = !ideasOpen; $ideasBtn.setAttribute("aria-expanded", String(ideasOpen)); $ideasBtn.textContent = ideasOpen ? "Hide ideas" : "Need ideas?"; renderResults(); } }, "Need ideas?");
 
-  const addCard = h("section", { class: "card neon-card" },
-    h("h2", { class: "big", text: "Add your songs" }),
-    h("p", { class: "muted", text: "No account needed. Find a song, tap +." }),
+  const addCard = h("section", { class: "card add-card" },
+    h("h2", { text: "Add a song" }),
     $join,
-    $picker,
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
-    $results, $classics);
+    $results, $ideasBtn, $classics);
 
   // --- right column: the list ---
   const $list = h("ol", { class: "songs" });
@@ -997,20 +972,16 @@ async function viewParty(partyId) {
   const $deletedList = h("ul", { class: "songs" });
   const $deleted = h("details", { class: "deleted-songs", hidden: true, ontoggle: (e) => { deletedOpen = e.target.open; } },
     $deletedSummary, $deletedList);
-  const $listCount = h("span", { class: "pill" });
-  let view = ["order", "singer", "submitter"].includes(store.get("view")) ? store.get("view") : "order";
-  const viewBtns = [["order", "In order"], ["singer", "By singer"], ["submitter", "Added by"]].map(([v, label]) =>
+  let view = store.get("view") === "submitter" ? "submitter" : "order";
+  const viewBtns = [["order", "In order"], ["submitter", "Added by"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view", v); renderList(); } }, label));
-  const listCard = h("section", { class: "card" },
-    h("div", { class: "row list-head" }, h("h2", { class: "big", text: "The songs" }), $listCount),
-    h("div", { class: "row wrap list-tools" },
-      h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns),
-      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => openRoulette() }, "🎲 Song roulette")),
+  const listCard = h("section", { class: "card list-card" },
+    h("div", { class: "row wrap list-head" }, h("h2", { text: "The songs" }),
+      h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
     $list, $deleted);
 
-  $app.replaceChildren(h("div", { class: "layout" },
-    h("div", { class: "col-left" }, partyCard, $guests, hostPanel),
-    h("div", { class: "col-right" }, addCard, listCard)));
+  $app.replaceChildren(h("div", { class: "party-page" }, partyTop,
+    h("div", { class: "party-grid" }, addCard, listCard, $guests, sharePanel)));
 
   // --- behaviour ---
 
@@ -1051,7 +1022,8 @@ async function viewParty(partyId) {
   function renderResults() {
     $results.replaceChildren(...lastResults.map((t) => trackRow(t)));
     $classicsGrid.replaceChildren(...classics.map((t) => trackRow(t, true)));
-    $classics.hidden = !classics.length || lastResults.length > 0;
+    $classics.hidden = !ideasOpen || !classics.length;
+    $ideasBtn.hidden = !classics.length;
   }
 
   let searchSeq = 0;
@@ -1064,7 +1036,6 @@ async function viewParty(partyId) {
       lastResults = tracks;
       if (!tracks.length) {
         $results.replaceChildren(h("p", { class: "muted small", text: "No matches. Try the artist's name too." }));
-        $classics.hidden = false;
         return;
       }
       renderResults();
@@ -1081,10 +1052,6 @@ async function viewParty(partyId) {
     const binned = deleted.find((s) => s.track_id === track.id);
     if (binned) return restoreSong(binned);
     if (!name) return viewWhoAreYou();
-    if (singMode === "pick" && !picked.length) return toast("Tap who sings, or choose Me");
-    // Just you singing? Store nothing, so it falls back to the person who added it.
-    const assigned = singMode === "anyone" ? [ANYONE]
-      : singMode === "pick" && !(picked.length === 1 && sameName(picked[0], name)) ? [...picked] : [];
     btn.disabled = true;
     // Don't hold the guest up for long: an unmatched song gets another try when the playlist syncs.
     const spotifyId = await Promise.race([matchSpotify(track), new Promise((r) => setTimeout(() => r(null), 4000))]);
@@ -1092,25 +1059,19 @@ async function viewParty(partyId) {
       party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
       album: track.album, year: track.year, image: track.image, requested_by: name, spotify_id: spotifyId,
     };
-    if (assigned.length) row.singers = assigned;
     const { error } = await db.from("songs").insert(row);
     btn.disabled = false;
     if (error) {
       if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
       return toast("Couldn't add that. Try again.");
     }
-    // New singer names join the "Who are you?" list with their own colour.
-    // Whoever adds or sings a song joins the party's guest list (new names get registered first).
-    const joiners = [name, ...assigned.filter((n) => !isAnyone(n))];
+    // Whoever adds a song joins the party's guest list.
+    const joiners = [name];
     Promise.all(joiners.map(async (n) => {
       const p = personByName(n) ?? await registerPerson(n).catch(() => null);
       if (p && !guestIds.has(p.id)) await db.rpc("set_guest", { p_party: partyId, p_person: p.id, p_here: true });
     })).then(() => refresh());
-    toast(singMode === "anyone" ? `Added ${track.title} for anyone 🎤`
-      : assigned.length ? `Added ${track.title} for ${joinNames(assigned)} 🎤` : `Added ${track.title} 🎤`);
-    singMode = "me";
-    picked = [];
-    renderPicker();
+    toast(`Added ${track.title} 🎤`);
     await refresh();
   }
 
@@ -1151,13 +1112,11 @@ async function viewParty(partyId) {
   }
 
   function renderList() {
-    $listCount.textContent = String(songs.length);
-    $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
+    const here = guests().length;
+    $count.textContent = `${songs.length === 1 ? "1 song" : `${songs.length} songs`} · ${here} here`;
     for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
 
     const songRow = (s) => {
-      const who = singersOf(s);
-      const addedBySomeoneElse = !(who.length === 1 && sameName(who[0], s.requested_by));
       return h("li", { class: "song" },
         h("span", { class: "num", text: String(songs.indexOf(s) + 1) }),
         playCover(s),
@@ -1165,9 +1124,7 @@ async function viewParty(partyId) {
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
-          h("div", { class: "t-artist", text: s.artist }),
-          h("div", { class: "by" }, ...nameTags(who),
-            addedBySomeoneElse ? h("span", { class: "added-by" }, " · added by ", nameTag(s.requested_by, false)) : null)),
+          h("div", { class: "t-artist" }, s.artist, " · ", nameTag(s.requested_by, false))),
         canDelete(s) ? h("button", {
           class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Delete ${s.title}`,
           title: "Delete", onclick: () => removeSong(s),
@@ -1179,7 +1136,7 @@ async function viewParty(partyId) {
       h("div", { class: "track-text" },
         h("div", { class: "t-title", text: s.title }),
         h("div", { class: "t-artist", text: s.artist }),
-        h("div", { class: "by" }, ...nameTags(singersOf(s)),
+        h("div", { class: "by" }, nameTag(s.requested_by, false),
           s.deleted_by ? h("span", { class: "added-by" }, " · deleted by ", nameTag(s.deleted_by, false)) : null)),
       h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => restoreSong(s) }, "Restore"));
 
@@ -1201,7 +1158,6 @@ async function viewParty(partyId) {
     };
 
     $list.replaceChildren(...(!songs.length ? [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]
-      : view === "singer" ? grouped(singersOf)
       : view === "submitter" ? grouped((s) => [s.requested_by])
       : songs.map(songRow)));
 
@@ -1211,10 +1167,9 @@ async function viewParty(partyId) {
     $deletedList.replaceChildren(...deleted.map(deletedRow));
 
 
-    const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
-    $collage.className = `collage n${Math.min(imgs.length, 4) === 3 ? 2 : Math.min(imgs.length, 4)}`;
-    $collage.replaceChildren(...(imgs.length ? (imgs.length === 3 ? imgs.slice(0, 2) : imgs).map((u) => h("img", { src: u, alt: "" }))
-      : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
+    const img = songs.find((s) => s.image)?.image;
+    $collage.className = "pt-thumb";
+    $collage.replaceChildren(img ? h("img", { src: img, alt: "" }) : h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤"));
 
     if (party.spotify_playlist_id) {
       $openSpotify.href = `https://open.spotify.com/playlist/${party.spotify_playlist_id}`;
@@ -1231,7 +1186,7 @@ async function viewParty(partyId) {
       db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
       db.from("party_guests").select("person_id").eq("party_id", partyId),
     ]);
-    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderPicker(); }
+    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); }
     if (!error) {
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
@@ -1260,8 +1215,7 @@ async function viewParty(partyId) {
     }
   }
 
-  onPeopleChange = () => { renderPicker(); renderGuests(); renderList(); refresh(); };
-  renderPicker();
+  onPeopleChange = () => { renderGuests(); renderList(); refresh(); };
   await refresh();
   loadClassics().then((t) => { classics = t; renderResults(); });
 
