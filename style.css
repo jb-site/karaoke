@@ -492,3 +492,19 @@ body.landing .brand { visibility: hidden; }
 @keyframes disco-drift { to { transform: translate(var(--dx), var(--dy)); } }
 @keyframes disco-twinkle { from { opacity: 1; } to { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .neon-title, .disco i { animation: none; } }
+
+/* quick switching + avatar expander */
+#me { display: inline-flex; align-items: center; gap: 6px; }
+.switch-btn {
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 999px; cursor: pointer;
+}
+.switch-btn:hover { border-color: var(--muted); }
+.r-top-actions { gap: 8px; align-items: center; }
+.more-av {
+  grid-column: 1 / -1; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px;
+  font-weight: 600; padding: 6px 0 0; cursor: pointer; text-align: left;
+}
+.more-av:hover { color: var(--text); }
+.switch-btn { background: rgba(0, 0, 0, 0.55); border: 2px solid rgba(0, 229, 255, 0.5); padding: 9px 14px; }
+.switch-btn:hover { border-color: #7ff3ff; }

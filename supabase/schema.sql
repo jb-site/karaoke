@@ -383,3 +383,10 @@ do $$ begin
   alter publication supabase_realtime add table public.party_guests;
 exception when duplicate_object or undefined_object then null;
 end $$;
+
+-- ===== 010: spectrum colours, music avatars first (also in migrations/010_music_avatars.sql) =====
+
+create or replace function public.people_colors() returns text[]
+language sql immutable as $$ select array['#fa5252','#15aabf','#ffd43b','#9775fa','#40c057','#f783ac','#4c6ef5','#ff922b','#38d9a9','#be4bdb','#a9e34b','#74c0fc','#d6336c','#c69c6d','#f8f9fa']; $$;
+create or replace function public.people_avatars() returns text[]
+language sql immutable as $$ select array['🎤','🎧','🎸','🎷','🎺','🎻','🎹','🥁','🪕','🪗','🪘','🪇','🪈','🎼','🎵','🎶','📻','💿','📀','🪩','🔊','🕺','💃','🎙️','🦊','🐼','🐸','🦁','🐯','🐨','🐵','🐙','🦄','🐧','🦉','🐢','🦖','🐝','🦋','🐬','🐱','🐶','🐰','🐻','🐲','🐷','🐮','🐔','🦆','🦩','🦜','🐳','🦈','🦀','🦔','🦥','🦦','🦘','🐺','🐗','🦓','🦒','🐘','👽','🤖','👻','🤠','😎','🥳','🧙','🧛','🧜','🦸','🥷','👑','💎','🌟','🔥','🌈','🍕','🍩','🌮','🍉','🌵','🌻','🍄','🚀','⚡']; $$;

@@ -168,8 +168,10 @@ const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 // ---------- people: who you are, your colour and avatar ----------
 
 const OWNER = "Jon";
-const COLORS = ["#ffd43b","#ff922b","#fa5252","#f783ac","#d6336c","#be4bdb","#9775fa","#4c6ef5","#74c0fc","#15aabf","#38d9a9","#40c057","#a9e34b","#c69c6d","#f8f9fa"];
-const AVATARS = ["🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬","🐱","🐶","🐰","🐻","🐲","🐷","🐮","🐔","🦆","🦩","🦜","🐳","🦈","🦀","🦔","🦥","🦦","🦘","🐺","🐗","🦓","🦒","🐘","👽","🤖","👻","🤠","😎","🥳","🧙","🧛","🧜","🦸","🥷","👑","💎","🎸","🎷","🥁","🎺","🎹","🎻","🪩","🎤","🌟","🔥","🌈","🍕","🍩","🌮","🍉","🌵","🌻","🍄","🚀","⚡"];
+// Shown in spectrum order.
+const COLORS = ["#fa5252","#ff922b","#c69c6d","#ffd43b","#a9e34b","#40c057","#38d9a9","#15aabf","#74c0fc","#4c6ef5","#9775fa","#be4bdb","#d6336c","#f783ac","#f8f9fa"];
+// Music ones first: the picker shows 3 rows, then "More avatars".
+const AVATARS = ["🎤","🎧","🎸","🎷","🎺","🎻","🎹","🥁","🪕","🪗","🪘","🪇","🪈","🎼","🎵","🎶","📻","💿","📀","🪩","🔊","🕺","💃","🎙️","🦊","🐼","🐸","🦁","🐯","🐨","🐵","🐙","🦄","🐧","🦉","🐢","🦖","🐝","🦋","🐬","🐱","🐶","🐰","🐻","🐲","🐷","🐮","🐔","🦆","🦩","🦜","🐳","🦈","🦀","🦔","🦥","🦦","🦘","🐺","🐗","🦓","🦒","🐘","👽","🤖","👻","🤠","😎","🥳","🧙","🧛","🧜","🦸","🥷","👑","💎","🌟","🔥","🌈","🍕","🍩","🌮","🍉","🌵","🌻","🍄","🚀","⚡"];
 
 let people = [];
 let me = null;
@@ -245,6 +247,12 @@ function nameTags(names) {
 }
 
 const $me = document.getElementById("me");
+// Hand the device to someone else: back to "Who are you?", same page.
+function switchUser() {
+  store.del("meId");
+  location.reload();
+}
+
 function renderMe() {
   const $foot = document.getElementById("owner-links");
   if ($foot) $foot.replaceChildren(...(isOwner() ? [" · ", h("button", { class: "linkish foot-link", type: "button", onclick: openPeopleManager }, "Manage users")] : []));
@@ -252,13 +260,16 @@ function renderMe() {
   if (!me) { $me.replaceChildren(); return; }
   $me.replaceChildren(h("button", { class: "me-btn", type: "button", "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
     avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
-    isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null));
+    isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null),
+    h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch"));
 }
 
 // Change avatar and colour, or switch to someone else.
 function openProfile({ welcome = false } = {}) {
   if (!me) return;
   let look = { color: me.color, avatar: me.avatar };
+  const AV_ROWS = 24; // 3 rows of 8
+  let moreAv = AVATARS.indexOf(me.avatar) >= AV_ROWS;
   const $nameField = h("input", { class: "field field-sm", value: me.name, maxlength: "40", "aria-label": "Your name",
     oninput: () => render() });
   const $preview = h("div", { class: "profile-preview" });
@@ -271,7 +282,8 @@ function openProfile({ welcome = false } = {}) {
     const others = people.filter((p) => p.id !== me.id);
     const avOwner = new Map(others.map((p) => [p.avatar, p]));
     const colOwner = new Map(others.map((p) => [p.color, p]));
-    $avatars.replaceChildren(...AVATARS.map((a) => {
+    const shown = moreAv ? AVATARS : AVATARS.slice(0, AV_ROWS);
+    $avatars.replaceChildren(...shown.map((a) => {
       const owner = avOwner.get(a);
       return h("button", {
         class: `pick ${a === look.avatar ? "on" : ""} ${owner ? "taken" : ""}`, type: "button",
@@ -280,7 +292,8 @@ function openProfile({ welcome = false } = {}) {
         "aria-pressed": String(a === look.avatar),
         onclick: () => { if (owner) return note($avNote, owner); look.avatar = a; $avNote.textContent = ""; render(); },
       }, a);
-    }));
+    }), h("button", { class: "more-av", type: "button", "aria-expanded": String(moreAv),
+      onclick: () => { moreAv = !moreAv; render(); } }, moreAv ? "Fewer avatars ▴" : `More avatars (${AVATARS.length - AV_ROWS}) ▾`));
     $colors.replaceChildren(...COLORS.map((c) => {
       const owner = colOwner.get(c);
       return h("button", {
@@ -318,17 +331,16 @@ function openProfile({ welcome = false } = {}) {
   const $box = h("div", { class: "card profile", role: "dialog", "aria-label": "Your avatar" },
     h("div", { class: "row r-top" },
       h("p", { class: "eyebrow", text: welcome ? `Welcome, ${me.name}` : "You" }),
-      h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: save }, "✕")),
+      h("div", { class: "row r-top-actions" },
+        welcome ? null : h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: switchUser }, "Switch user"),
+        h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: save }, "✕"))),
     welcome ? h("p", { class: "muted", text: "Here's your avatar and colour. Change them if you like." }) : null,
     $preview,
     h("p", { class: "label", text: "Name" }), $nameField,
     h("p", { class: "label", text: "Avatar" }), $avatars, $avNote,
     h("p", { class: "label", text: "Colour" }), $colors, $colNote,
     h("div", { class: "row wrap profile-actions" },
-      h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save"),
-      welcome ? null : h("button", { class: "btn btn-ghost", type: "button", onclick: () => {
-        store.del("meId"); location.reload();
-      } }, "I'm not " + me.name)));
+      h("button", { class: "btn btn-accent", type: "button", onclick: save }, welcome ? "Let's go" : "Save")));
   const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) save(); } }, $box);
   render();
   document.body.append($overlay);
