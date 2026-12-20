@@ -1113,13 +1113,24 @@ async function viewParty(partyId) {
     await refresh();
   }
 
+  // Gone for good: only from Deleted, same people who can delete.
+  async function purgeSong(song) {
+    if (!confirmRemove(song, "remove it for good")) return;
+    const { error } = await db.rpc("purge_song", {
+      p_song_id: song.id, p_by: myName() || null, p_host_key: hostKey ?? null,
+    });
+    if (error) return toast("Couldn't remove that.");
+    toast(`${song.title} is gone for good.`);
+    await refresh();
+  }
+
   // Two taps to delete, no pop-up dialog.
   let armed = null;
-  function confirmRemove(song) {
+  function confirmRemove(song, what = "delete") {
     if (armed === song.id) { armed = null; return true; }
     armed = song.id;
     renderList();
-    toast("Tap ✕ again to delete");
+    toast(`Tap ✕ again to ${what}`);
     setTimeout(() => { if (armed === song.id) { armed = null; renderList(); } }, 3000);
     return false;
   }
@@ -1150,7 +1161,11 @@ async function viewParty(partyId) {
         h("div", { class: "t-artist", text: s.artist }),
         h("div", { class: "by" }, nameTag(s.requested_by, false),
           s.deleted_by ? h("span", { class: "added-by" }, " · deleted by ", nameTag(s.deleted_by, false)) : null)),
-      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => restoreSong(s) }, "Restore"));
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => restoreSong(s) }, "Restore"),
+      canDelete(s) ? h("button", {
+        class: `remove ${armed === s.id ? "armed" : ""}`, type: "button", "aria-label": `Remove ${s.title} for good`,
+        title: "Remove for good", onclick: () => purgeSong(s),
+      }, "✕") : null);
 
     // Group songs by person. A duet shows up under each singer.
     const grouped = (namesFor) => {

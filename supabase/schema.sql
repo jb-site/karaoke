@@ -396,3 +396,22 @@ create or replace function public.people_colors() returns text[]
 language sql immutable as $$ select array['#ff1744','#00e5ff','#ffea00','#7c4dff','#00e676','#ff80ab','#2979ff','#ff6d00','#1de9b6','#d500f9','#c6ff00','#40c4ff','#f50057','#c69c6d','#ffffff']; $$;
 
 update people p set color = m.new from (values ('#fa5252','#ff1744'),('#ff922b','#ff6d00'),('#ffd43b','#ffea00'),('#a9e34b','#c6ff00'),('#40c057','#00e676'),('#38d9a9','#1de9b6'),('#15aabf','#00e5ff'),('#74c0fc','#40c4ff'),('#4c6ef5','#2979ff'),('#9775fa','#7c4dff'),('#be4bdb','#d500f9'),('#d6336c','#f50057'),('#f783ac','#ff80ab'),('#f8f9fa','#ffffff')) m(old, new) where p.color = m.old;
+
+-- ===== 012: permanently remove deleted songs (also in migrations/012_purge_songs.sql) =====
+create or replace function public.purge_song(p_song_id bigint, p_by text default null, p_host_key text default null)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare who text := lower(trim(coalesce(p_by, '')));
+begin
+  delete from songs s
+   where s.id = p_song_id
+     and s.deleted_at is not null
+     and (exists (select 1 from parties p where p.id = s.party_id and p.host_key = p_host_key)
+          or (who <> '' and (lower(trim(s.requested_by)) = who
+                             or who = any (select lower(trim(x)) from unnest(s.singers) x))));
+  if not found then raise exception 'not allowed'; end if;
+end;
+$$;
+
+revoke all on function public.purge_song(bigint, text, text) from public;
+grant execute on function public.purge_song(bigint, text, text) to anon, authenticated;
