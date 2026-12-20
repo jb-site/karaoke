@@ -1067,10 +1067,17 @@ async function viewParty(partyId) {
   function renderIdeas() {
     tabBtns.forEach((b) => b.classList.toggle("on", b.dataset.v === ideasTab));
     $vibeChips.hidden = ideasTab !== "vibe";
-    $vibeChips.replaceChildren(...VIBES.map(([v, label, color]) => h("button", {
-      class: `vibe-chip ${v === vibe ? "on" : ""}`, type: "button", style: `--c: ${color}`, "aria-pressed": String(v === vibe),
-      onclick: () => { vibe = v; store.set("idea-vibe", v); loadIdeas(); },
-    }, label)));
+    // The chips stay put (rebuilding them would drop the tapped button and make the page jump).
+    if (!$vibeChips.children.length) {
+      $vibeChips.append(...VIBES.map(([v, label, color]) => h("button", {
+        class: "vibe-chip", type: "button", style: `--c: ${color}`, "data-v": v,
+        onclick: () => { vibe = v; store.set("idea-vibe", v); loadIdeas(); },
+      }, label)));
+    }
+    for (const b of $vibeChips.children) {
+      b.classList.toggle("on", b.dataset.v === vibe);
+      b.setAttribute("aria-pressed", String(b.dataset.v === vibe));
+    }
     const v = VIBES.find((x) => x[0] === vibe);
     $ideaTitle.textContent = ideasTab === "vibe" ? v[1] : "You might like";
     $ideaTitle.style.setProperty("--c", ideasTab === "vibe" ? v[2] : "var(--neon)");
@@ -1085,18 +1092,23 @@ async function viewParty(partyId) {
     likeKey = songs.map((s) => s.id).join();
     $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
     $ideaNote.textContent = "Add a few songs first, then ideas like them show up here.";
-    ideaRows = [];
+    // Keep the old songs on screen, faded, while the new ones load, so the page doesn't shrink and jump.
     renderIdeas();
-    $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
+    $ideaGrid.classList.add("loading");
+    if (!ideaRows.length) $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
     const found = await Promise.all(picks.map(async (p) => {
       try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
     }));
     if (seq !== ideasSeq) return;
+    $ideaGrid.classList.remove("loading");
+    const height = $ideaGrid.offsetHeight;
     ideaRows = found.filter(Boolean);
     renderIdeas();
     if (!ideaRows.length && !(ideasTab === "like" && !songs.length)) {
       $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try Shuffle in a moment." }));
     }
+    // A shorter list mustn't pull the page up under the guest's finger.
+    $ideaGrid.style.minHeight = `${Math.max(height, parseFloat($ideaGrid.style.minHeight) || 0)}px`;
   }
 
   let lastResults = [];
