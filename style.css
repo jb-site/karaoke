@@ -534,7 +534,10 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 /* calmer party page: the party name is the one glow; songs lead */
 .party-top { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 10px 0 24px; }
 .pt-thumb { width: 88px; height: 88px; border-radius: 10px; overflow: hidden; flex: none; background: #1c1c2b; display: grid; place-items: center; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
-.pt-thumb.n2, .pt-thumb.n4 { grid-template-columns: 1fr 1fr; place-items: stretch; }
+.pt-thumb.n2, .pt-thumb.n3, .pt-thumb.n4 { grid-template-columns: 1fr 1fr; place-items: stretch; }
+.pt-thumb.n3, .pt-thumb.n4 { grid-template-rows: 1fr 1fr; }
+.pt-thumb.n3 img:first-child { grid-row: span 2; }
+.pt-thumb img { min-width: 0; min-height: 0; }
 .pt-thumb.n2 img { aspect-ratio: auto; }
 .pt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pt-thumb .collage-empty { font-size: 32px; background: none; }

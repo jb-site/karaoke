@@ -1194,9 +1194,9 @@ async function viewParty(partyId) {
     $deletedList.replaceChildren(...deleted.map(deletedRow));
 
 
-    // Album art montage: 1, 2 side by side, or a 2×2 grid.
-    const imgs = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
-    const shown = imgs.length === 3 ? imgs.slice(0, 2) : imgs;
+    // Album art montage of up to 4 covers: 1 fills it, 2 side by side, 3 = one big + two stacked, 4 = a 2×2 grid.
+    // Songs from the same album share a cover, so it's only shown once.
+    const shown = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
     $collage.className = `pt-thumb n${shown.length}`;
     $collage.replaceChildren(...(shown.length ? shown.map((u) => h("img", { src: u, alt: "" }))
       : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
