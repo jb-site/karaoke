@@ -49,6 +49,102 @@ function cover(url, size = "") {
     : h("div", { class: `art ${size} art-blank`, "aria-hidden": "true" }, "♪");
 }
 
+// ---------- Song previews (Apple's free 30-second clips) ----------
+// Tap a song's picture to hear a clip; tap again to stop. One plays at a time.
+const player = new Audio();
+player.preload = "none";
+let playingKey = null; // the song playing (or loading)
+let loadingKey = null;
+const previewCache = new Map(); // song key -> clip URL, or "" when Apple has none
+const previewKey = (t) => t.track_id ?? t.id;
+
+// A tiny silent clip. iPhones only let a page play sound straight from a tap,
+// so we start this at once, then swap in the real clip once we have its URL.
+const SILENCE = (() => {
+  const n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  w(36, "data"); v.setUint32(40, n, true); new Uint8Array(buf, 44).fill(128);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+})();
+
+function knownPreview(t) {
+  if (t.preview) return t.preview;
+  if ("preview" in t) return ""; // search said Apple has no clip
+  return previewCache.get(previewKey(t));
+}
+
+async function fetchPreview(t) {
+  const key = previewKey(t);
+  try {
+    let url = "";
+    if (key?.startsWith("am:")) {
+      const { data, error } = await db.functions.invoke("apple-search", { body: { id: key.slice(3) } });
+      if (error) throw error;
+      url = data?.tracks?.[0]?.preview ?? "";
+    } else {
+      const r = await searchApple(`${cleanTitle(t.title)} ${t.artist}`);
+      url = r.find((x) => x.preview)?.preview ?? "";
+    }
+    previewCache.set(key, url);
+    return url;
+  } catch {
+    return null; // try again next tap
+  }
+}
+
+function paintPlay(btn) {
+  const on = btn.dataset.key === playingKey;
+  btn.classList.toggle("loading", on && loadingKey === playingKey);
+  btn.classList.toggle("playing", on && loadingKey !== playingKey && !player.paused);
+}
+const paintAllPlay = () => document.querySelectorAll(".art-play").forEach(paintPlay);
+
+function stopPreview() {
+  player.pause();
+  playingKey = loadingKey = null;
+  paintAllPlay();
+}
+player.addEventListener("playing", paintAllPlay);
+player.addEventListener("pause", paintAllPlay);
+player.addEventListener("ended", () => { if (player.src !== SILENCE) stopPreview(); });
+
+async function togglePreview(t) {
+  const key = previewKey(t);
+  if (playingKey === key) return stopPreview();
+  player.pause();
+  playingKey = key;
+  let url = knownPreview(t);
+  if (url === "") { stopPreview(); return toast("No preview for this song."); }
+  if (url == null) {
+    loadingKey = key;
+    paintAllPlay();
+    player.src = SILENCE;
+    player.play().catch(() => {});
+    url = await fetchPreview(t);
+    if (playingKey !== key) return; // they tapped something else meanwhile
+    loadingKey = null;
+    if (!url) { stopPreview(); return toast(url === "" ? "No preview for this song." : "Couldn't load the preview."); }
+  }
+  player.src = url;
+  player.play().catch(() => { if (playingKey === key) { stopPreview(); toast("Couldn't play the preview."); } });
+  paintAllPlay();
+}
+
+// A song's picture that plays its preview when tapped.
+function playCover(t, size = "") {
+  const btn = h("button", {
+    type: "button", class: "art-play", "data-key": previewKey(t),
+    "aria-label": `Preview ${t.title}`, title: "Play a preview",
+    onclick: (e) => { e.stopPropagation(); togglePreview(t); },
+  }, cover(t.image, size), h("span", { class: "art-icon", "aria-hidden": "true" }));
+  if (knownPreview(t) === "") btn.classList.add("no-preview");
+  paintPlay(btn);
+  return btn;
+}
+
 // Who sings a song: the people it was assigned to, or else whoever added it.
 const singersOf = (s) => (s.singers?.length ? s.singers : [s.requested_by]);
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -887,7 +983,7 @@ async function viewParty(partyId) {
   function trackRow(track, compact = false) {
     const meta = [track.album, track.year].filter(Boolean).join(" · ");
     return h("div", { class: `track ${compact ? "compact" : ""}` },
-      cover(track.image),
+      playCover(track),
       h("div", { class: "track-text" },
         h("div", { class: "t-title", text: track.title }),
         h("div", { class: "t-artist", text: track.artist }),
@@ -1009,7 +1105,7 @@ async function viewParty(partyId) {
       const addedBySomeoneElse = !(who.length === 1 && sameName(who[0], s.requested_by));
       return h("li", { class: "song" },
         h("span", { class: "num", text: String(songs.indexOf(s) + 1) }),
-        cover(s.image),
+        playCover(s),
         h("div", { class: "track-text" },
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
