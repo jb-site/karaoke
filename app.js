@@ -833,6 +833,7 @@ async function viewParty(partyId) {
   document.title = `${party.name} · Karaoke Night`;
 
   let songs = [];
+  const coverRank = new Map();
   let deleted = [];
   let deletedOpen = false;
   const guestLink = `${CONFIG.REDIRECT_URI}?p=${partyId}`;
@@ -1196,7 +1197,11 @@ async function viewParty(partyId) {
 
     // Album art montage of up to 4 covers: 1 fills it, 2 side by side, 3 = one big + two stacked, 4 = a 2×2 grid.
     // Songs from the same album share a cover, so it's only shown once.
-    const shown = [...new Set(songs.map((s) => s.image).filter(Boolean))].slice(0, 4);
+    // Each cover gets a random rank the first time it's seen, so the pick changes on every reload
+    // but stays put while the page is open (no shuffling on each live update).
+    for (const u of songs.map((s) => s.image)) if (u && !coverRank.has(u)) coverRank.set(u, Math.random());
+    const shown = [...new Set(songs.map((s) => s.image).filter(Boolean))]
+      .sort((a, b) => coverRank.get(a) - coverRank.get(b)).slice(0, 4);
     $collage.className = `pt-thumb n${shown.length}`;
     $collage.replaceChildren(...(shown.length ? shown.map((u) => h("img", { src: u, alt: "" }))
       : [h("div", { class: "collage-empty", "aria-hidden": "true" }, "🎤")]));
