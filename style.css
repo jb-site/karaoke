@@ -473,9 +473,6 @@ body.landing .card h2 { font-family: "Tilt Neon", sans-serif; font-weight: 400; 
 body.landing .party-row { background: rgba(0, 0, 0, 0.5); border-color: rgba(255, 176, 32, 0.35); }
 @keyframes neon-flick { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: 0.35; } }
 @keyframes neon-buzz { 0%, 100% { opacity: 1; } 50% { opacity: 0.85; } }
-/* disco ball reflections (drawn by disco.js) */
-.disco { display: none; }
-body.landing .disco { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 body.landing .top, body.landing main, body.landing .site-foot { position: relative; z-index: 1; }
 body.landing .brand { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .neon-title { animation: none; } }
