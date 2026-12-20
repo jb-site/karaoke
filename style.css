@@ -602,8 +602,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
   box-shadow: 0 0 12px var(--c), inset 0 0 10px color-mix(in srgb, var(--c) 40%, transparent);
 }
 .vibe-chip:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
-.idea-head { justify-content: space-between; align-items: center; margin: 12px 0 8px; }
-.idea-title { --c: var(--accent); margin: 0; font-family: var(--sign); font-weight: 400; font-size: 22px; color: var(--glow); text-shadow: 0 0 10px var(--c); }
+.idea-title { --c: var(--accent); margin: 14px 0 8px; font-family: var(--sign); font-weight: 400; font-size: 22px; color: var(--glow); text-shadow: 0 0 10px var(--c); }
 .t-why { font-size: 13px; line-height: 1.3; color: var(--neon); margin-top: 2px; }
 .track .level { display: inline-block; vertical-align: 1px; font-weight: 400; font-size: 12px; line-height: 1.4; padding: 0 7px; margin-left: 4px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .ideas .grid2.loading { opacity: 0.45; transition: opacity 0.15s; }
@@ -612,3 +611,5 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .ideas .t-title { display: flex; align-items: center; }
 .ideas .t-name { overflow: hidden; text-overflow: ellipsis; }
 .ideas .level { flex: none; }
+.idea-more { display: block; margin: 10px auto 0; }
+.idea-more[hidden] { display: none; }

@@ -981,7 +981,8 @@ async function viewParty(partyId) {
   // "Need ideas?": songs by vibe, or like the ones already on the list.
   let ideasOpen = false;
   let ideasTab = "vibe";
-  let vibe = store.get("idea-vibe") ?? VIBES[0][0];
+  const IDEA_COUNT = 8;
+  let vibe = VIBES.some((v) => v[0] === store.get("idea-vibe")) ? store.get("idea-vibe") : VIBES[0][0];
   let ideaRows = []; // [{ track, idea, because }]
   let ideasSeq = 0;
   let likeKey = "";
@@ -989,14 +990,13 @@ async function viewParty(partyId) {
   const $ideaNote = h("p", { class: "muted small", hidden: true });
   const $vibeChips = h("div", { class: "vibe-chips" });
   const $ideaTitle = h("h3", { class: "idea-title" });
+  const $ideaMore = h("button", { class: "btn btn-ghost idea-more", type: "button", onclick: () => loadIdeas() }, "Give me more");
   const tabBtns = [["vibe", "By vibe"], ["like", "Like tonight's songs"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { ideasTab = v; loadIdeas(); } }, label));
   const $ideas = h("div", { class: "ideas", hidden: true },
     h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
     $vibeChips,
-    h("div", { class: "row idea-head" }, $ideaTitle,
-      h("button", { class: "linkish quiet", type: "button", onclick: () => loadIdeas() }, "Give me more")),
-    $ideaNote, $ideaGrid);
+    $ideaTitle, $ideaNote, $ideaGrid, $ideaMore);
   const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
     onclick: () => {
       ideasOpen = !ideasOpen;
@@ -1095,7 +1095,7 @@ async function viewParty(partyId) {
 
   async function loadIdeas() {
     const seq = ++ideasSeq;
-    const picks = ideasTab === "vibe" ? byVibe(vibe, songs) : likeTheList(songs);
+    const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3) : likeTheList(songs, IDEA_COUNT * 3);
     likeKey = songs.map((s) => s.id).join();
     $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
     $ideaNote.textContent = "Add a few songs first, then ideas like them show up here.";
@@ -1103,16 +1103,22 @@ async function viewParty(partyId) {
     renderIdeas();
     $ideaGrid.classList.add("loading");
     if (!ideaRows.length) $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
-    const found = await Promise.all(picks.map(async (p) => {
-      try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
-    }));
-    if (seq !== ideasSeq) return;
+    // Always aim for 8: look up 8 at a time, and top up from spares if Apple can't find some.
+    const found = [];
+    for (let i = 0; i < picks.length && found.length < IDEA_COUNT; i += IDEA_COUNT) {
+      const batch = await Promise.all(picks.slice(i, i + IDEA_COUNT).map(async (p) => {
+        try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
+      }));
+      if (seq !== ideasSeq) return;
+      found.push(...batch.filter((x) => x && !found.some((f) => f.track.id === x.track.id)));
+    }
     $ideaGrid.classList.remove("loading");
     const height = $ideaGrid.offsetHeight;
-    ideaRows = found.filter(Boolean);
+    ideaRows = found.slice(0, IDEA_COUNT);
     renderIdeas();
+    $ideaMore.hidden = ideasTab === "like" && !songs.length;
     if (!ideaRows.length && !(ideasTab === "like" && !songs.length)) {
-      $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try Give me more in a moment." }));
+      $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try again in a moment." }));
     }
     // A shorter list mustn't pull the page up under the guest's finger.
     $ideaGrid.style.minHeight = `${Math.max(height, parseFloat($ideaGrid.style.minHeight) || 0)}px`;
