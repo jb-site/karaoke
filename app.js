@@ -266,7 +266,7 @@ function renderMe() {
   if ($foot) $foot.replaceChildren(...(isOwner() ? [" · ", h("button", { class: "linkish foot-link", type: "button", onclick: openPeopleManager }, "Manage users")] : []));
   if (!$me) return;
   if (!me) { $me.replaceChildren(); return; }
-  $me.replaceChildren(h("button", { class: "me-btn", type: "button", "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
+  $me.replaceChildren(h("button", { class: "me-btn", type: "button", style: `--pc:${me.color}`, "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
     avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
     isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null),
     h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch"));
@@ -696,7 +696,7 @@ function viewLanding() {
   $app.replaceChildren(
     neonHero(),
     $parties,
-    h("section", { class: "card narrow neon-card" }, h("h2", { class: "big", text: "Start a new party" }), form),
+    h("section", { class: "card narrow new-party" }, h("h2", { class: "big", text: "Start a new party" }), form),
     $archived);
   renderPartyList($parties, $archived);
 }
@@ -765,7 +765,7 @@ async function renderPartyList($box, $archBox) {
   }
 
   $box.replaceChildren(
-    h("section", { class: "card narrow party-list" },
+    h("section", { class: "card narrow party-list neon-card" },
       h("h2", { class: "big", text: "Choose your party" }),
       active.length ? h("div", { class: "party-rows" }, active.map(row)) : h("p", { class: "muted", text: "No parties yet." })));
   $archBox.replaceChildren(archived.length && isOwner()
