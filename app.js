@@ -854,7 +854,7 @@ async function viewParty(partyId) {
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
 
-  // Who's here and Invite friends open as panels under the title, one at a time.
+  // Singers and Invite friends open as panels under the title, one at a time.
   let openPanel = null;
   const togglePanel = (name) => {
     openPanel = openPanel === name ? null : name;
@@ -865,7 +865,7 @@ async function viewParty(partyId) {
     $guestsBtn.classList.toggle("on", openPanel === "guests");
     $inviteBtn.classList.toggle("on", openPanel === "share");
   };
-  const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Who's here");
+  const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Singers");
   const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Invite friends");
   const partyTop = h("section", { class: "party-top" },
     $collage,
@@ -915,10 +915,10 @@ async function viewParty(partyId) {
         h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: go }, "Add"),
         h("datalist", { id: "guest-options" }, addable.map((p) => h("option", { value: p.name }))));
     }
-    $guestsBtn.textContent = `Who's here (${list.length})`;
+    $guestsBtn.textContent = `Singers (${list.length})`;
     const canEdit = canManageGuests() || amGuest();
     $guests.replaceChildren(
-      h("div", { class: "row guests-head" }, h("h2", { text: "Who's here" }),
+      h("div", { class: "row guests-head" }, h("h2", { text: "Singers" }),
         canEdit ? h("button", { class: "linkish quiet", type: "button", onclick: () => { editingGuests = !editingGuests; renderGuests(); } }, editingGuests ? "Done" : "Edit") : null),
       !list.length ? h("p", { class: "muted small", text: "No one yet." })
       : !editingGuests ? h("div", { class: "guest-list" }, list.map((p) => h("span", { class: "guest", style: `--pc:${p.color}` },
