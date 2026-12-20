@@ -843,15 +843,26 @@ async function viewParty(partyId) {
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
 
-  let shareOpen = false;
-  const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false",
-    onclick: () => { shareOpen = !shareOpen; sharePanel.hidden = !shareOpen; $inviteBtn.setAttribute("aria-expanded", String(shareOpen)); if (shareOpen) sharePanel.scrollIntoView({ behavior: "smooth", block: "nearest" }); } }, "Invite friends");
+  // Who's here and Invite friends open as panels under the title, one at a time.
+  let openPanel = null;
+  const togglePanel = (name) => {
+    openPanel = openPanel === name ? null : name;
+    $guests.hidden = openPanel !== "guests";
+    sharePanel.hidden = openPanel !== "share";
+    $guestsBtn.setAttribute("aria-expanded", String(openPanel === "guests"));
+    $inviteBtn.setAttribute("aria-expanded", String(openPanel === "share"));
+    $guestsBtn.classList.toggle("on", openPanel === "guests");
+    $inviteBtn.classList.toggle("on", openPanel === "share");
+  };
+  const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Who's here");
+  const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Invite friends");
   const partyTop = h("section", { class: "party-top" },
     $collage,
     h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
       $count),
     h("div", { class: "row wrap pt-actions" },
+      $guestsBtn,
       $inviteBtn,
       h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette() }, "Song roulette"),
       $openSpotify));
@@ -868,7 +879,7 @@ async function viewParty(partyId) {
     renderGuests(); renderJoin(); renderList();
     return true;
   }
-  const $guests = h("section", { class: "card guests-card" });
+  const $guests = h("section", { class: "card guests-card", hidden: true });
   let editingGuests = false;
   function renderGuests() {
     const list = guests().sort((a, b) => a.name.localeCompare(b.name));
@@ -893,6 +904,7 @@ async function viewParty(partyId) {
         h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: go }, "Add"),
         h("datalist", { id: "guest-options" }, addable.map((p) => h("option", { value: p.name }))));
     }
+    $guestsBtn.textContent = `Who's here (${list.length})`;
     const canEdit = canManageGuests() || amGuest();
     $guests.replaceChildren(
       h("div", { class: "row guests-head" }, h("h2", { text: "Who's here" }),
@@ -977,12 +989,12 @@ async function viewParty(partyId) {
   const viewBtns = [["order", "In order"], ["submitter", "Added by"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view", v); renderList(); } }, label));
   const listCard = h("section", { class: "card list-card" },
-    h("div", { class: "row wrap list-head" }, h("h2", { text: "The songs" }),
+    h("div", { class: "row wrap list-head" }, h("h2", { text: "The playlist" }),
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
     $list, $deleted);
 
-  $app.replaceChildren(h("div", { class: "party-page" }, partyTop,
-    h("div", { class: "party-grid" }, addCard, listCard, $guests, sharePanel)));
+  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel,
+    h("div", { class: "party-grid" }, addCard, listCard)));
 
   // --- behaviour ---
 
@@ -1113,8 +1125,7 @@ async function viewParty(partyId) {
   }
 
   function renderList() {
-    const here = guests().length;
-    $count.textContent = `${songs.length === 1 ? "1 song" : `${songs.length} songs`} · ${here} here`;
+    $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
     for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
 
     const songRow = (s) => {
