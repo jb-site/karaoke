@@ -533,7 +533,9 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 
 /* calmer party page: the party name is the one glow; songs lead */
 .party-top { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 10px 0 24px; }
-.pt-thumb { width: 72px; height: 72px; border-radius: 10px; overflow: hidden; flex: none; background: #1c1c2b; display: grid; place-items: center; }
+.pt-thumb { width: 88px; height: 88px; border-radius: 10px; overflow: hidden; flex: none; background: #1c1c2b; display: grid; place-items: center; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+.pt-thumb.n2, .pt-thumb.n4 { grid-template-columns: 1fr 1fr; place-items: stretch; }
+.pt-thumb.n2 img { aspect-ratio: auto; }
 .pt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pt-thumb .collage-empty { font-size: 32px; background: none; }
 .pt-text { flex: 1 1 260px; min-width: 0; }
@@ -565,8 +567,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .linkish.quiet:hover { color: var(--text); }
 .add-card > .linkish.quiet { margin-top: 12px; display: inline-block; }
 .guests-head { justify-content: space-between; }
-.guest-faces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.face { display: inline-flex; border-radius: 50%; }
 .guests-card .guest-actions:empty { display: none; }
 @media (max-width: 520px) { .brand { font-size: 0; gap: 0; } .brand .mic { font-size: 22px; } }
 .party-page .host-card h2 { margin-bottom: 6px; }
+.guests-card .guest-list { margin-top: 12px; }
