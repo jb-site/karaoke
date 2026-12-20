@@ -21,18 +21,18 @@ function makeReel(h, rowOf, cls = "") {
     last = pool[0];
     fill([pool[pool.length - 1], ...pool, pool[1 % pool.length]]);
   }
-  // Items roll past in list order, like a real reel, and stop on a random pick.
+  // Items roll past in list order, like a real reel: a fast start, then a long slow crawl onto a random pick.
   async function spin(pool, ms) {
     const n = pool.length;
     const start = Math.max(0, pool.indexOf(last));
     const target = Math.floor(Math.random() * n);
     let steps = (target - start + n) % n;
-    while (steps < 24) steps += n; // at least a couple of laps
+    while (steps < 40) steps += n; // plenty of rows, so it starts fast
     const at = (k) => pool[(((start + k) % n) + n) % n];
     fill(Array.from({ length: steps + 3 }, (_, i) => at(i - 1)));
     void track.offsetHeight; // apply the reset before animating
     const t = reduceMotion() ? 300 : ms;
-    track.style.transition = `transform ${t}ms cubic-bezier(0.12, 0.8, 0.18, 1)`;
+    track.style.transition = `transform ${t}ms cubic-bezier(0.05, 0.9, 0.08, 1)`;
     track.style.transform = `translateY(${-steps * ROW}px)`;
     await wait(t + 100);
     last = pool[target];
@@ -105,13 +105,13 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
     try {
       let person = chosenSinger;
       if (person === null) {
-        person = await nameReel.spin(people, 2600);
+        person = await nameReel.spin(people, 4200);
         nameReel.el.classList.add("landed");
       }
       let pool = fromTheirs ? songs.filter((s) => isTheirs(s, person)) : songs;
       let note = "";
       if (!pool.length) { pool = songs; note = `${person} has no songs yet, so this is from all songs.`; }
-      const song = await songReel.spin(pool, 3000);
+      const song = await songReel.spin(pool, 4600);
       songReel.el.classList.add("landed");
       $result.replaceChildren(
         h("div", { class: "r-who", style: colorOf ? `color:${colorOf(person)}` : null, text: person }),
