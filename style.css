@@ -575,3 +575,6 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 @media (max-width: 520px) { .brand { font-size: 0; gap: 0; } .brand .mic { font-size: 22px; } }
 .party-page .host-card h2 { margin-bottom: 6px; }
 .guests-card .guest-list { margin-top: 12px; }
+.pt-thumb.sm { width: 52px; height: 52px; border-radius: 8px; box-shadow: none; }
+.pt-thumb.sm .collage-empty { font-size: 22px; }
+.party-row .pt-thumb { align-self: center; }
