@@ -854,7 +854,7 @@ async function viewParty(partyId) {
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
 
-  // Singers and Invite friends open as panels under the title, one at a time.
+  // Singers and Share open as panels under the title, one at a time.
   let openPanel = null;
   const togglePanel = (name) => {
     openPanel = openPanel === name ? null : name;
@@ -866,7 +866,7 @@ async function viewParty(partyId) {
     $inviteBtn.classList.toggle("on", openPanel === "share");
   };
   const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Singers");
-  const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Invite friends");
+  const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Share");
   const partyTop = h("section", { class: "party-top" },
     $collage,
     h("div", { class: "pt-text" },
@@ -937,7 +937,7 @@ async function viewParty(partyId) {
   let $syncBtn = null;
   if (isHost) $syncBtn = h("button", { class: "btn btn-ghost", onclick: onSync });
   const sharePanel = h("section", { class: "card host-card", hidden: true },
-      h("h2", { text: "Invite friends" }),
+      h("h2", { text: "Share" }),
       h("p", { class: "muted", text: "Anyone with this link can add songs." }),
       h("div", { class: "linkbox", text: guestLink.replace(/^https:\/\//, "") }),
       h("div", { class: "row wrap" },
