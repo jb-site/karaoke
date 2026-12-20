@@ -1,4 +1,4 @@
-// Song roulette: a reel of names picks the singer, then a reel of songs picks the song.
+// Song roulette: a reel of names picks the singer, then an album-art cover flow picks the song.
 // Options: choose the singer yourself, and draw from all songs or just that singer's.
 
 const ROW = 64; // reel row height in px
@@ -41,6 +41,83 @@ function makeReel(h, rowOf, cls = "") {
   return { el, show, spin };
 }
 
+// The reel's curve, cubic-bezier(0.05, 0.9, 0.08, 1), for script-driven motion.
+function ease(x) {
+  const bx = (t) => 3 * (1 - t) ** 2 * t * 0.05 + 3 * (1 - t) * t * t * 0.08 + t ** 3;
+  const by = (t) => 3 * (1 - t) ** 2 * t * 0.9 + 3 * (1 - t) * t * t + t ** 3;
+  let lo = 0, hi = 1, t = x;
+  for (let i = 0; i < 25; i++) { t = (lo + hi) / 2; if (bx(t) < x) lo = t; else hi = t; }
+  return by(t);
+}
+
+// iPod-style cover flow: the middle cover faces you, the rest tilt away on each side.
+// Covers roll past in list order and stop on a random pick.
+function makeCoverFlow(h, cover) {
+  const SLOTS = 4; // covers drawn each side of the middle
+  const slots = Array.from({ length: SLOTS * 2 + 1 }, () => {
+    const el = h("div", { class: "cf-item" });
+    return { el, idx: null };
+  });
+  const $title = h("div", { class: "cf-title" });
+  const $artist = h("div", { class: "cf-artist muted" });
+  const stage = h("div", { class: "cf-stage", "aria-hidden": "true" }, ...slots.map((x) => x.el));
+  const el = h("div", { class: "coverflow" }, stage, h("div", { class: "cf-caption" }, $title, $artist));
+  let pool = [], p = 0, shownIdx = null;
+  const at = (i) => pool[((i % pool.length) + pool.length) % pool.length];
+
+  function draw() {
+    const base = Math.round(p);
+    slots.forEach((slot, j) => {
+      const i = base + j - SLOTS;
+      if (slot.idx !== i) {
+        slot.idx = i;
+        const art = cover(at(i).image);
+        art.removeAttribute("loading");
+        slot.el.replaceChildren(art);
+      }
+      const d = i - p, ad = Math.abs(d), side = Math.max(-1, Math.min(1, d));
+      slot.el.style.transform = `translateX(${d * 30 + side * 52}%) translateZ(${-Math.min(ad, 1) * 140 - ad * 8}px) rotateY(${-side * 60}deg)`;
+      slot.el.style.zIndex = String(100 - Math.round(ad * 10));
+      slot.el.style.filter = `brightness(${1 - Math.min(ad, 2) * 0.22})`;
+      slot.el.style.opacity = ad > SLOTS - 0.5 ? "0" : "1";
+    });
+    if (shownIdx !== base) {
+      shownIdx = base;
+      $title.textContent = at(base).title;
+      $artist.textContent = at(base).artist;
+    }
+  }
+  function show(list) {
+    const keep = pool.length ? at(Math.round(p)) : null;
+    pool = list;
+    p = Math.max(0, list.indexOf(keep));
+    slots.forEach((x) => (x.idx = null));
+    shownIdx = null;
+    draw();
+  }
+  function spin(list, ms) {
+    if (list !== pool) show(list);
+    const n = pool.length;
+    const start = Math.round(p);
+    let steps = Math.floor(Math.random() * n);
+    while (steps < 40) steps += n;
+    const end = start + steps;
+    if (reduceMotion()) { p = end; draw(); return Promise.resolve(at(end)); }
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const tick = (now) => {
+        const x = Math.min(1, (now - t0) / ms);
+        p = start + steps * ease(x);
+        draw();
+        if (x < 1) requestAnimationFrame(tick);
+        else { p = end; draw(); resolve(at(end)); }
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  return { el, show, spin };
+}
+
 export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf, avatarOf }) {
   if (!songs.length) return toast("Add some songs first");
   const isTheirs = (song, person) => {
@@ -74,12 +151,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
     h("span", { class: "reel-avatar", text: avatarOf?.(name) ?? name.slice(0, 1).toUpperCase() }),
     h("span", { class: "reel-name", style: colorOf ? `color:${colorOf(name)}` : null, text: name }),
   ], "reel-names");
-  const songReel = makeReel(h, (s) => [
-    cover(s.image),
-    h("div", { class: "track-text" },
-      h("div", { class: "t-title", text: s.title }),
-      h("div", { class: "t-artist", text: s.artist })),
-  ]);
+  const songReel = makeCoverFlow(h, cover);
   const $picked = h("div", { class: "r-picked" });
   const $result = h("div", { class: "r-result", "aria-live": "polite" });
 
