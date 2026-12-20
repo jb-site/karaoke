@@ -1,6 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
+import { discoOn, discoOff } from "./disco.js";
 
 // ---------- helpers ----------
 
@@ -439,6 +440,7 @@ let onPeopleChange = () => {};
 async function viewWhoAreYou() {
   onPeopleChange = () => {};
   document.body.classList.add("landing");
+  discoOn();
   // Opened from a party link? Show that party's guest list first.
   const pid = new URLSearchParams(location.search).get("p");
   let invited = new Set();
@@ -666,6 +668,7 @@ const neonHero = () => h("section", { class: "neon-hero" },
 function viewLanding() {
   onPeopleChange = () => {};
   document.body.classList.add("landing");
+  discoOn();
   document.title = "Karaoke Night";
   const input = h("input", { class: "field", placeholder: "Party name, e.g. Christmas karaoke", "aria-label": "Party name", maxlength: "80", required: true });
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
@@ -1291,6 +1294,7 @@ async function main() {
 
 function route() {
   document.body.classList.remove("landing");
+  discoOff();
   if (!me) return viewWhoAreYou();
   const p = new URLSearchParams(location.search).get("p");
   if (p && /^[a-f0-9]{8}$/.test(p)) return viewParty(p);
