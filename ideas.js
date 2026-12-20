@@ -13,7 +13,6 @@ export const VIBES = [
   ["indie", "Britpop & indie", "#9dff4a"],
   ["musicals", "Musicals & films", "#ff9ad5"],
   ["rap", "Rap & hip hop", "#ffa64d"],
-  ["country", "Country", "#e8c07a"],
   ["xmas", "Christmas", "#ff3b3b"],
 ];
 
