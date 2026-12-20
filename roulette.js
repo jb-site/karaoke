@@ -41,10 +41,11 @@ function makeReel(h, rowOf, cls = "") {
   return { el, show, spin };
 }
 
-// The reel's curve, cubic-bezier(0.05, 0.9, 0.08, 1), for script-driven motion.
+// cubic-bezier(0.25, 0.55, 0.1, 1) for the cover flow: a gentler start than the
+// name reel, so the album art can be seen, then a long slow crawl.
 function ease(x) {
-  const bx = (t) => 3 * (1 - t) ** 2 * t * 0.05 + 3 * (1 - t) * t * t * 0.08 + t ** 3;
-  const by = (t) => 3 * (1 - t) ** 2 * t * 0.9 + 3 * (1 - t) * t * t + t ** 3;
+  const bx = (t) => 3 * (1 - t) ** 2 * t * 0.25 + 3 * (1 - t) * t * t * 0.1 + t ** 3;
+  const by = (t) => 3 * (1 - t) ** 2 * t * 0.55 + 3 * (1 - t) * t * t + t ** 3;
   let lo = 0, hi = 1, t = x;
   for (let i = 0; i < 25; i++) { t = (lo + hi) / 2; if (bx(t) < x) lo = t; else hi = t; }
   return by(t);
@@ -76,7 +77,9 @@ function makeCoverFlow(h, cover) {
         slot.el.replaceChildren(art);
       }
       const d = i - p, ad = Math.abs(d), side = Math.max(-1, Math.min(1, d));
-      slot.el.style.transform = `translateX(${d * 30 + side * 52}%) translateZ(${-Math.min(ad, 1) * 140 - ad * 8}px) rotateY(${-side * 60}deg)`;
+      // perspective() inside the transform, so every browser draws real 3D tilt
+      // (side covers lean back like an iPod, not squashed flat).
+      slot.el.style.transform = `perspective(420px) translateX(${d * 34 + side * 48}%) translateZ(${-Math.min(ad, 1) * 110 - ad * 6}px) rotateY(${-side * 55}deg)`;
       slot.el.style.zIndex = String(100 - Math.round(ad * 10));
       slot.el.style.filter = `brightness(${1 - Math.min(ad, 2) * 0.22})`;
       slot.el.style.opacity = ad > SLOTS - 0.5 ? "0" : "1";
@@ -100,7 +103,7 @@ function makeCoverFlow(h, cover) {
     const n = pool.length;
     const start = Math.round(p);
     let steps = Math.floor(Math.random() * n);
-    while (steps < 40) steps += n;
+    while (steps < 22) steps += n;
     const end = start + steps;
     if (reduceMotion()) { p = end; draw(); return Promise.resolve(at(end)); }
     return new Promise((resolve) => {
@@ -183,7 +186,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
       let pool = fromTheirs ? songs.filter((s) => isTheirs(s, person)) : songs;
       let note = "";
       if (!pool.length) { pool = songs; note = `${person} has no songs yet, so this is from all songs.`; }
-      const song = await songReel.spin(pool, 4600);
+      const song = await songReel.spin(pool, 5200);
       songReel.el.classList.add("landed");
       $result.replaceChildren(
         h("div", { class: "r-who", style: colorOf ? `color:${colorOf(person)}` : null, text: person }),
