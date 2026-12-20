@@ -953,7 +953,7 @@ async function viewParty(partyId) {
   const $classics = h("div", { class: "classics", hidden: true },
     h("p", { class: "eyebrow", text: "Or one of the classics" }), $classicsGrid);
 
-  const addCard = h("section", { class: "card" },
+  const addCard = h("section", { class: "card neon-card" },
     h("h2", { class: "big", text: "Add your songs" }),
     h("p", { class: "muted", text: "No account needed. Find a song, tap +." }),
     $join,
