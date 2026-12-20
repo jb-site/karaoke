@@ -10,23 +10,35 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function makeReel(h, rowOf, cls = "") {
   const track = h("div", { class: "reel-track" });
   const el = h("div", { class: `reel ${cls}`, "aria-hidden": "true" }, track, h("div", { class: "reel-window" }));
+  let last = null; // item showing in the window
   function fill(list) {
     track.style.transition = "none";
     track.style.transform = "translateY(0)";
     track.replaceChildren(...list.map((x) => h("div", { class: "reel-row" }, ...rowOf(x))));
   }
+  // Idle: the window shows the first item, with its neighbours above and below.
+  function show(pool) {
+    last = pool[0];
+    fill([pool[pool.length - 1], ...pool, pool[1 % pool.length]]);
+  }
+  // Items roll past in list order, like a real reel, and stop on a random pick.
   async function spin(pool, ms) {
-    const choice = pick(pool);
-    const before = Array.from({ length: Math.max(24, pool.length * 2) }, () => pick(pool));
-    fill([...before, choice, pick(pool)]);
+    const n = pool.length;
+    const start = Math.max(0, pool.indexOf(last));
+    const target = Math.floor(Math.random() * n);
+    let steps = (target - start + n) % n;
+    while (steps < 24) steps += n; // at least a couple of laps
+    const at = (k) => pool[(((start + k) % n) + n) % n];
+    fill(Array.from({ length: steps + 3 }, (_, i) => at(i - 1)));
     void track.offsetHeight; // apply the reset before animating
     const t = reduceMotion() ? 300 : ms;
     track.style.transition = `transform ${t}ms cubic-bezier(0.12, 0.8, 0.18, 1)`;
-    track.style.transform = `translateY(${-(before.length - 1) * ROW}px)`;
+    track.style.transform = `translateY(${-steps * ROW}px)`;
     await wait(t + 100);
-    return choice;
+    last = pool[target];
+    return last;
   }
-  return { el, fill, spin };
+  return { el, show, spin };
 }
 
 export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf, avatarOf }) {
@@ -77,8 +89,8 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
     $picked.textContent = chosenSinger ?? "";
   }
   // Idle reels: show the lists.
-  nameReel.fill([people[people.length - 1], ...people]);
-  songReel.fill([songs[songs.length - 1], ...songs]);
+  nameReel.show(people);
+  songReel.show(songs);
 
   const $spin = h("button", { class: "btn btn-accent r-spin", type: "button", onclick: spin }, "Spin");
 
