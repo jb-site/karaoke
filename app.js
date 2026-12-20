@@ -995,7 +995,7 @@ async function viewParty(partyId) {
     h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
     $vibeChips,
     h("div", { class: "row idea-head" }, $ideaTitle,
-      h("button", { class: "linkish quiet", type: "button", onclick: () => loadIdeas() }, "Shuffle")),
+      h("button", { class: "linkish quiet", type: "button", onclick: () => loadIdeas() }, "Give me more")),
     $ideaNote, $ideaGrid);
   const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
     onclick: () => {
@@ -1105,7 +1105,7 @@ async function viewParty(partyId) {
     ideaRows = found.filter(Boolean);
     renderIdeas();
     if (!ideaRows.length && !(ideasTab === "like" && !songs.length)) {
-      $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try Shuffle in a moment." }));
+      $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Couldn't load ideas just now. Try Give me more in a moment." }));
     }
     // A shorter list mustn't pull the page up under the guest's finger.
     $ideaGrid.style.minHeight = `${Math.max(height, parseFloat($ideaGrid.style.minHeight) || 0)}px`;
