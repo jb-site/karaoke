@@ -426,6 +426,7 @@ let onPeopleChange = () => {};
 // First thing on the site: say who you are.
 async function viewWhoAreYou() {
   onPeopleChange = () => {};
+  document.body.classList.add("landing");
   // Opened from a party link? Show that party's guest list first.
   const pid = new URLSearchParams(location.search).get("p");
   let invited = new Set();
@@ -463,9 +464,8 @@ async function viewWhoAreYou() {
   const grid = (list) => h("div", { class: "people-grid" }, list.map((p) => h("button", {
     class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
   }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name }))));
-  $app.replaceChildren(h("section", { class: "card narrow who" },
-    h("p", { class: "eyebrow", text: "Karaoke Night" }),
-    h("h1", { text: "Who are you?" }),
+  $app.replaceChildren(neonHero(), h("section", { class: "card narrow who neon-card" },
+    h("h2", { class: "big", text: "Who are you?" }),
     sorted.length ? h("p", { class: "muted", text: "Tap your name." }) : null,
     here.length ? h("p", { class: "label who-group", text: "On the guest list" }) : null,
     here.length ? grid(here) : null,
@@ -647,11 +647,15 @@ async function syncPlaylist(party, songs, hostKey) {
 
 // ---------- views ----------
 
+const neonHero = () => h("section", { class: "neon-hero" },
+  h("h1", { class: "neon-title", text: "KARAOKE" }),
+  h("p", { class: "neon-tag", text: "Shared playlists for karaoke night" }));
+
 function viewLanding() {
   onPeopleChange = () => {};
   document.body.classList.add("landing");
   document.title = "Karaoke Night";
-  const input = h("input", { class: "field", placeholder: "e.g. Jon's Christmas karaoke", maxlength: "80", required: true });
+  const input = h("input", { class: "field", placeholder: "Party name, e.g. Christmas karaoke", "aria-label": "Party name", maxlength: "80", required: true });
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
   const form = h("form", {
     class: "stack",
@@ -665,28 +669,24 @@ function viewLanding() {
       store.set(`host:${id}`, host_key);
       location.assign(`./?p=${id}#host=${host_key}`);
     },
-  }, h("label", { class: "label", text: "Name your playlist" }), input, btn);
+  }, input, btn);
 
   const $parties = h("div");
+  const $archived = h("div");
   $app.replaceChildren(
-    h("section", { class: "neon-hero" },
-      h("p", { class: "neon-open", "aria-hidden": "true", text: "OPEN" }),
-      h("h1", { class: "neon-title", text: "KARAOKE" }),
-      h("p", { class: "neon-tag", text: "sing it like you mean it" })),
-    h("section", { class: "card narrow neon-card" },
-      h("p", { class: "muted", text: "Make a playlist, share the link, and everyone adds their songs. You'll always know who picked what." }),
-      form),
-    $parties);
-  input.focus();
-  renderPartyList($parties);
+    neonHero(),
+    $parties,
+    h("section", { class: "card narrow neon-card" }, h("h2", { class: "big", text: "Start a new party" }), form),
+    $archived);
+  renderPartyList($parties, $archived);
 }
 
-async function renderPartyList($box) {
+async function renderPartyList($box, $archBox) {
   const { data, error } = await db.rpc("list_parties");
-  if (error || !data?.length) { $box.replaceChildren(); return; }
+  if (error || !data?.length) { $box.replaceChildren(); $archBox.replaceChildren(); return; }
   const active = data.filter((p) => !p.archived);
   const archived = data.filter((p) => p.archived);
-  const reload = () => renderPartyList($box);
+  const reload = () => renderPartyList($box, $archBox);
   const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
   async function act(fn, args, msg) {
@@ -746,11 +746,13 @@ async function renderPartyList($box) {
 
   $box.replaceChildren(
     h("section", { class: "card narrow party-list" },
-      h("h2", { class: "big", text: "Parties" }),
-      active.length ? h("div", { class: "party-rows" }, active.map(row)) : h("p", { class: "muted", text: "No active parties." }),
-      archived.length && isOwner() ? h("details", { class: "archived" },
-        h("summary", { text: `Archived (${archived.length})` }),
-        h("div", { class: "party-rows" }, archived.map(row))) : null));
+      h("h2", { class: "big", text: "Choose your party" }),
+      active.length ? h("div", { class: "party-rows" }, active.map(row)) : h("p", { class: "muted", text: "No parties yet." })));
+  $archBox.replaceChildren(archived.length && isOwner()
+    ? h("section", { class: "narrow" }, h("details", { class: "archived" },
+      h("summary", { text: `Archived (${archived.length})` }),
+      h("div", { class: "party-rows" }, archived.map(row))))
+    : "");
 }
 
 async function viewParty(partyId) {
