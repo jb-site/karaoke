@@ -649,6 +649,7 @@ async function syncPlaylist(party, songs, hostKey) {
 
 function viewLanding() {
   onPeopleChange = () => {};
+  document.body.classList.add("landing");
   document.title = "Karaoke Night";
   const input = h("input", { class: "field", placeholder: "e.g. Jon's Christmas karaoke", maxlength: "80", required: true });
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
@@ -668,9 +669,11 @@ function viewLanding() {
 
   const $parties = h("div");
   $app.replaceChildren(
-    h("section", { class: "card narrow hero-landing" },
-      h("p", { class: "eyebrow", text: "Karaoke Night" }),
-      h("h1", { text: "Build the setlist together" }),
+    h("section", { class: "neon-hero" },
+      h("p", { class: "neon-open", "aria-hidden": "true", text: "OPEN" }),
+      h("h1", { class: "neon-title", text: "KARAOKE" }),
+      h("p", { class: "neon-tag", text: "sing it like you mean it" })),
+    h("section", { class: "card narrow neon-card" },
       h("p", { class: "muted", text: "Make a playlist, share the link, and everyone adds their songs. You'll always know who picked what." }),
       form),
     $parties);
@@ -1273,6 +1276,7 @@ async function main() {
 }
 
 function route() {
+  document.body.classList.remove("landing");
   if (!me) return viewWhoAreYou();
   const p = new URLSearchParams(location.search).get("p");
   if (p && /^[a-f0-9]{8}$/.test(p)) return viewParty(p);

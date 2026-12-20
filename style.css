@@ -433,3 +433,40 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .guest-actions > .btn { align-self: flex-start; }
 .pm-new { gap: 8px; margin-bottom: 12px; }
 .pm-new .field { flex: 1; min-width: 0; }
+
+/* neon bar homepage */
+body.landing {
+  background-color: #14100f;
+  background-image:
+    radial-gradient(520px 360px at 50% 120px, rgba(0, 229, 255, 0.2), transparent 70%),
+    linear-gradient(rgba(10, 8, 8, 0.55), rgba(10, 8, 8, 0.9)),
+    repeating-linear-gradient(0deg, #2a1d19 0 22px, #120d0c 22px 25px),
+    repeating-linear-gradient(90deg, transparent 0 46px, #120d0c 46px 49px);
+}
+body.landing .brand { font-family: "Tilt Neon", var(--font); font-weight: 400; color: #ffb020; text-shadow: 0 0 6px #ffb020, 0 0 18px rgba(255, 176, 32, 0.7); }
+.neon-hero { position: relative; max-width: 620px; margin: 44px auto 10px; text-align: center; }
+.neon-open {
+  position: absolute; right: 4px; top: -36px; margin: 0; font-family: "Tilt Neon", sans-serif; font-size: 14px;
+  color: #ff4d3d; border: 2px solid #ff4d3d; border-radius: 8px; padding: 2px 9px;
+  box-shadow: 0 0 10px rgba(255, 77, 61, 0.7), inset 0 0 8px rgba(255, 77, 61, 0.5); text-shadow: 0 0 8px #ff4d3d;
+  animation: neon-buzz 2.2s infinite;
+}
+.neon-title {
+  font-family: Monoton, "Tilt Neon", cursive; font-weight: 400; font-size: clamp(46px, 13vw, 96px); letter-spacing: 0; line-height: 1.05;
+  color: #c8fbff; text-shadow: 0 0 4px #fff, 0 0 12px #00e5ff, 0 0 28px #00e5ff, 0 0 60px #00b8d4;
+  animation: neon-flick 4s infinite; margin: 0;
+}
+.neon-tag { font-family: "Tilt Neon", sans-serif; font-size: clamp(24px, 6vw, 34px); color: #ffe9b0; text-shadow: 0 0 8px #ffb020, 0 0 22px #ffb020; margin: 4px 0 0; }
+.neon-card.narrow { margin-top: 22px; }
+.neon-card {
+  background: rgba(0, 0, 0, 0.55); border: 2px solid #00e5ff;
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.45), inset 0 0 14px rgba(0, 229, 255, 0.18);
+}
+.neon-card .field { border-color: rgba(0, 229, 255, 0.5); background: #05090c; }
+body.landing .btn-accent { background: #ffb020; color: #1a1000; box-shadow: 0 0 22px rgba(255, 176, 32, 0.6); }
+body.landing .party-list { background: rgba(0, 0, 0, 0.5); }
+body.landing .party-list h2 { font-family: "Tilt Neon", sans-serif; font-weight: 400; color: #ffe9b0; text-shadow: 0 0 10px #ffb020; }
+body.landing .party-row { background: rgba(0, 0, 0, 0.5); border-color: rgba(255, 176, 32, 0.35); }
+@keyframes neon-flick { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: 0.35; } }
+@keyframes neon-buzz { 0%, 100% { opacity: 1; } 50% { opacity: 0.85; } }
+@media (prefers-reduced-motion: reduce) { .neon-title, .neon-open { animation: none; } }
