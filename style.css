@@ -287,15 +287,10 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .r-chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .roulette .seg { margin-top: 0; }
 .r-stage { display: grid; justify-items: center; gap: 14px; margin: 18px 0 10px; }
-.wheel-wrap { position: relative; width: min(260px, 70vw); aspect-ratio: 1; }
-.wheel-wrap[hidden], .r-picked[hidden] { display: none; }
-.wheel { width: 100%; height: 100%; filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.6)); }
-.wheel-rot { transform-origin: 100px 100px; transform-box: view-box; }
-.wheel-pointer {
-  position: absolute; top: -6px; left: 50%; transform: translateX(-50%); z-index: 1;
-  width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent;
-  border-top: 22px solid #fff; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-}
+.reel[hidden], .r-picked[hidden] { display: none; }
+.reel-names .reel-row { justify-content: center; }
+.reel-avatar { width: 44px; height: 44px; display: grid; place-items: center; font-size: 28px; border-radius: 50%; background: rgba(255, 255, 255, 0.06); flex: none; }
+.reel-name { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-picked { font-size: 30px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; text-align: center; }
 .reel { position: relative; width: 100%; height: 192px; overflow: hidden; border-radius: 14px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); }
 .reel::before, .reel::after { content: ""; position: absolute; left: 0; right: 0; height: 64px; z-index: 1; pointer-events: none; }

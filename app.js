@@ -961,7 +961,7 @@ async function viewParty(partyId) {
 
   // Song roulette: everyone at the party, all the songs.
   const everyone = () => guests().map((p) => p.name).sort((a, b) => a.localeCompare(b));
-  const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf });
+  const openRoulette = () => showRoulette({ songs, people: everyone(), singersOf, h, cover, toast, colorOf, avatarOf });
 
   function copy(text, msg) {
     navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
