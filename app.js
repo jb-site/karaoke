@@ -792,39 +792,23 @@ async function viewParty(partyId) {
     $join.replaceChildren(h("span", { text: "Are you at this party?" }),
       h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join"));
   }
-  // Who sings? Me (default), Anyone, or pick people / type a name.
+  // Who sings? Me (default), Anyone, or pick from this party's guests.
   let singMode = "me";
   let picked = [];
   const $picker = h("div", { class: "picker" });
-  const $other = h("input", {
-    class: "field field-sm", placeholder: "Someone else's name", maxlength: "40",
-    enterkeyhint: "done", autocomplete: "off", "aria-label": "Type a singer's name",
-  });
   const togglePick = (n) => {
     const i = picked.findIndex((x) => sameName(x, n));
     if (i >= 0) picked.splice(i, 1); else if (picked.length < 10) picked.push(n);
     renderPicker();
   };
-  function addOther() {
-    const v = $other.value.replace(/,/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
-    $other.value = "";
-    if (v && !isAnyone(v) && !picked.some((x) => sameName(x, v)) && picked.length < 10) picked.push(personByName(v)?.name ?? v);
-    renderPicker();
-    $other.focus();
-  }
-  const $otherList = h("datalist", { id: "other-people" });
-  $other.setAttribute("list", "other-people");
-  $other.addEventListener("focus", () => $otherList.replaceChildren(
-    ...visiblePeople().filter((p) => !guestIds.has(p.id)).map((p) => h("option", { value: p.name }))));
-  $other.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } });
   function renderPicker() {
     const modes = [["me", "Me"], ["anyone", "🎲 Anyone"], ["pick", singMode === "pick" ? "Someone else ▴" : "Someone else ▾"]];
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Who sings?" }, modes.map(([m, label]) =>
       h("button", { class: `seg-btn ${singMode === m ? "on" : ""}`, type: "button", "aria-pressed": String(singMode === m),
-        onclick: () => { singMode = m; renderPicker(); if (m === "pick" && !people.length) $other.focus(); } }, label)));
+        onclick: () => { singMode = m; renderPicker(); } }, label)));
     const head = h("div", { class: "row picker-head" }, h("span", { class: "label", text: "Who sings?" }), seg);
     if (singMode !== "pick") return $picker.replaceChildren(head);
-    // This party's guests, plus typed names. Me first, for duets.
+    // This party's guests (add more in Who's here). Me first, for duets.
     const names = guests().map((p) => p.name);
     if (me && !names.some((x) => sameName(x, me.name))) names.push(me.name);
     for (const n of picked) if (!names.some((x) => sameName(x, n))) names.push(n);
@@ -836,10 +820,7 @@ async function viewParty(partyId) {
           "aria-pressed": String(on), onclick: () => togglePick(n) },
           h("span", { "aria-hidden": "true", text: avatarOf(n) ?? "＋" }), h("span", { text: sameName(n, myName()) ? `${n} (me)` : n }));
       })),
-      h("div", { class: "row pick-other" }, $other,
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: addOther }, "Add")),
-      h("p", { class: "hint muted", text: "Tap more than one for a duet. Typing a name adds them to this party." }),
-      $otherList));
+      h("p", { class: "hint muted", text: "Tap more than one for a duet." })));
   }
 
   const $search = h("input", {
@@ -949,7 +930,6 @@ async function viewParty(partyId) {
     const binned = deleted.find((s) => s.track_id === track.id);
     if (binned) return restoreSong(binned);
     if (!name) return viewWhoAreYou();
-    if (singMode === "pick" && $other.value.trim()) addOther();
     if (singMode === "pick" && !picked.length) return toast("Tap who sings, or choose Me");
     // Just you singing? Store nothing, so it falls back to the person who added it.
     const assigned = singMode === "anyone" ? [ANYONE]
