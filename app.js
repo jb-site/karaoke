@@ -686,6 +686,30 @@ async function syncPlaylist(party, songs, hostKey) {
   return { id, missing };
 }
 
+// ---------- taking turns ----------
+// Everyone sings once before anyone sings twice. Each round goes in the order people
+// first appear on the list; a duet uses up a turn for each of its singers.
+function turnOrder(songs) {
+  const k = (n) => n.trim().toLowerCase();
+  const first = new Map();
+  songs.forEach((s, i) => singersOf(s).forEach((n) => { if (!first.has(k(n))) first.set(k(n), i); }));
+  const turns = new Map();
+  const left = songs.map((s, i) => ({ s, i, names: singersOf(s).map(k) }));
+  const out = [];
+  while (left.length) {
+    let best = 0, bestKey = null;
+    left.forEach((x, j) => {
+      const key = [Math.max(...x.names.map((n) => turns.get(n) ?? 0)), Math.min(...x.names.map((n) => first.get(n))), x.i];
+      const less = !bestKey || key[0] < bestKey[0] || (key[0] === bestKey[0] && (key[1] < bestKey[1] || (key[1] === bestKey[1] && key[2] < bestKey[2])));
+      if (less) { best = j; bestKey = key; }
+    });
+    const [x] = left.splice(best, 1);
+    x.names.forEach((n) => turns.set(n, (turns.get(n) ?? 0) + 1));
+    out.push(x.s);
+  }
+  return out;
+}
+
 // ---------- Apple Music (the owner's library playlist, via the apple-music function) ----------
 // Apple Music plays the night (Sing on the Apple TV). The site keeps one library playlist
 // per party in the owner's Apple Music: new songs are added, and songs added on the iPad
@@ -1074,7 +1098,7 @@ async function viewParty(partyId) {
     if (!confirm("Make a new Apple Music playlist in the list's current order? The old one stays in your library; delete it there if you like.")) return;
     apple.busy = true; renderApple();
     try {
-      const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: songs.map((s) => s.id) });
+      const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: turnOrder(songs).map((s) => s.id) });
       if (r.connected === false) { apple.connected = false; return toast("Connect Apple Music first"); }
       const { data } = await db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle();
       if (data) Object.assign(party, data);
@@ -1171,9 +1195,9 @@ async function viewParty(partyId) {
   const $deletedList = h("ul", { class: "songs" });
   const $deleted = h("details", { class: "deleted-songs", hidden: true, ontoggle: (e) => { deletedOpen = e.target.open; } },
     $deletedSummary, $deletedList);
-  let view = store.get("view") === "submitter" ? "submitter" : "order";
-  const viewBtns = [["order", "In order"], ["submitter", "Added by"]].map(([v, label]) =>
-    h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view", v); renderList(); } }, label));
+  let view = ["order", "submitter"].includes(store.get("view2")) ? store.get("view2") : "turns";
+  const viewBtns = [["turns", "Taking turns"], ["order", "As added"], ["submitter", "Added by"]].map(([v, label]) =>
+    h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view2", v); renderList(); } }, label));
   const listCard = h("section", { class: "card list-card" },
     h("div", { class: "row wrap list-head" }, h("h2", { text: "The playlist" }),
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
@@ -1387,10 +1411,11 @@ async function viewParty(partyId) {
   function renderList() {
     $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
     for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
+    const turns = turnOrder(songs);
 
     const songRow = (s) => {
       return h("li", { class: "song" },
-        h("span", { class: "num", text: String(songs.indexOf(s) + 1) }),
+        h("span", { class: "num", text: String((view === "turns" ? turns : songs).indexOf(s) + 1) }),
         playCover(s),
         h("div", { class: "track-text" },
           appleUrlOf(s)
@@ -1435,7 +1460,7 @@ async function viewParty(partyId) {
 
     $list.replaceChildren(...(!songs.length ? [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]
       : view === "submitter" ? grouped((s) => [s.requested_by])
-      : songs.map(songRow)));
+      : (view === "turns" ? turns : songs).map(songRow)));
 
     $deleted.hidden = !deleted.length;
     $deleted.open = deletedOpen;
@@ -1485,7 +1510,7 @@ async function viewParty(partyId) {
     $syncBtn.textContent = "Working…";
     try {
       await refresh();
-      const { id, missing } = await syncPlaylist(party, songs, hostKey);
+      const { id, missing } = await syncPlaylist(party, turnOrder(songs), hostKey);
       toast(missing ? `Spotify playlist updated. ${missing === 1 ? "1 song isn't" : `${missing} songs aren't`} on Spotify.` : "Spotify playlist is up to date ✓");
       $openSpotify.href = `https://open.spotify.com/playlist/${id}`;
       $openSpotify.hidden = false;
