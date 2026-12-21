@@ -8,6 +8,8 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 - **Search:** guests search Apple Music via `supabase/functions/apple-search` (Apple's free iTunes Search API, no key). Each song is matched to Spotify via `supabase/functions/spotify-search`, which keeps the Spotify secret off the website. Song titles link to Apple Music.
 - **Playlist:** the host logs in to Spotify in the browser (PKCE, no secret) and the app creates or updates a private playlist
 
+- **Apple Music:** `supabase/functions/apple-music` keeps one playlist per party in the owner's Apple Music library (MusicKit). New songs are added as they come in; songs added to that playlist on the iPad are pulled back into the list (as "iPad"). Apple can't reorder or remove tracks, so **Make a fresh playlist** builds a new one in the current order. Secrets: `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (whole .p8). Migration 013.
+
 ## How it works
 
 1. Open the site and start a party. You get a guest link and a private host link.

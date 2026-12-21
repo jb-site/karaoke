@@ -1,0 +1,333 @@
+// Supabase Edge Function: keeps each party's playlist in the owner's Apple Music library.
+//
+// Actions (POST JSON { action, ... }):
+//   token                              -> { token }  developer token for MusicKit JS
+//   status                             -> { connected }
+//   connect  { party, hostKey, userToken } stores the owner's Music User Token
+//   sync     { party, force? }         adds new songs to the Apple playlist and pulls in
+//                                      songs added in the Music app (e.g. on the iPad)
+//   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
+//
+// Apple's API can add tracks to a library playlist but can't remove or reorder them,
+// so a new order means a new playlist.
+//
+// Secrets: APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (the whole .p8 file),
+// optional APPLE_COUNTRY (default gb). SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are built in.
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const ALLOWED_ORIGINS = [
+  "https://jb-site.github.io",
+  "http://localhost:8000",
+  "http://127.0.0.1:8000",
+];
+const API = "https://api.music.apple.com/v1";
+const IMPORT_NAME = "iPad";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false },
+});
+
+// ---------- developer token (ES256 JWT, signed with the .p8 key) ----------
+
+let devToken: { token: string; expires: number } | null = null;
+
+const b64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64urlText = (s: string) => b64url(new TextEncoder().encode(s));
+
+async function developerToken(): Promise<string> {
+  if (devToken && Date.now() < devToken.expires) return devToken.token;
+  const team = Deno.env.get("APPLE_TEAM_ID")?.trim();
+  const kid = Deno.env.get("APPLE_KEY_ID")?.trim();
+  const pem = Deno.env.get("APPLE_PRIVATE_KEY");
+  if (!team || !kid || !pem) throw new Error("not-configured");
+  const der = Uint8Array.from(
+    atob(pem.replace(/-----[^-]+-----/g, "").replace(/\\n/g, "").replace(/\s+/g, "")),
+    (c) => c.charCodeAt(0),
+  );
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const now = Math.floor(Date.now() / 1000);
+  const life = 30 * 24 * 3600; // Apple allows up to 6 months
+  const head = b64urlText(JSON.stringify({ alg: "ES256", kid }));
+  const body = b64urlText(JSON.stringify({ iss: team, iat: now, exp: now + life }));
+  const sig = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(`${head}.${body}`)),
+  );
+  const token = `${head}.${body}.${b64url(sig)}`;
+  devToken = { token, expires: Date.now() + (life - 3600) * 1000 };
+  return token;
+}
+
+// ---------- Apple Music API ----------
+
+class AppleError extends Error {
+  constructor(public status: number, msg: string) { super(msg); }
+}
+
+async function userToken(): Promise<string | null> {
+  const { data } = await db.from("apple_auth").select("user_token").eq("id", 1).maybeSingle();
+  return data?.user_token ?? null;
+}
+
+async function apple(path: string, ut: string | null, method = "GET", body?: unknown) {
+  const headers: Record<string, string> = { Authorization: `Bearer ${await developerToken()}` };
+  if (ut) headers["Music-User-Token"] = ut;
+  if (body) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${API}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (!res.ok) throw new AppleError(res.status, `Apple said ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return res.status === 204 ? null : await res.json().catch(() => null);
+}
+
+const catalogIdOf = (trackId: string) => (/^am:(\d{1,15})$/.exec(trackId) ?? [])[1] ?? null;
+const songRefs = (ids: string[]) => ids.map((id) => ({ id, type: "songs" }));
+
+// Catalogue ids of every track in a library playlist, in order.
+async function playlistCatalogIds(playlistId: string, ut: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    let page;
+    try {
+      page = await apple(`/me/library/playlists/${playlistId}/tracks?limit=100&offset=${offset}`, ut);
+    } catch (e) {
+      if (e instanceof AppleError && e.status === 404 && offset === 0) return out; // empty playlist
+      throw e;
+    }
+    // deno-lint-ignore no-explicit-any
+    for (const t of page?.data ?? []) {
+      const pp = t.attributes?.playParams ?? {};
+      const id = pp.catalogId ?? pp.purchasedId ?? (/^\d+$/.test(t.id) ? t.id : null);
+      if (id) out.push(String(id));
+    }
+    if (!page?.next) break;
+  }
+  return out;
+}
+
+async function addTracks(playlistId: string, ids: string[], ut: string) {
+  for (let i = 0; i < ids.length; i += 50) {
+    await apple(`/me/library/playlists/${playlistId}/tracks`, ut, "POST", { data: songRefs(ids.slice(i, i + 50)) });
+  }
+}
+
+async function createPlaylist(name: string, ids: string[], ut: string) {
+  const first = ids.slice(0, 50);
+  const res = await apple("/me/library/playlists", ut, "POST", {
+    attributes: { name, description: "Made by Karaoke Night" },
+    ...(first.length ? { relationships: { tracks: { data: songRefs(first) } } } : {}),
+  });
+  const pl = res?.data?.[0];
+  if (!pl?.id) throw new Error("Apple didn't return a playlist");
+  if (ids.length > 50) await addTracks(pl.id, ids.slice(50), ut);
+  return { id: pl.id as string, url: (pl.attributes?.url as string) ?? null };
+}
+
+// ---------- helpers ----------
+
+async function isHost(party: string, hostKey: unknown) {
+  if (typeof hostKey !== "string" || !hostKey) return false;
+  const { data } = await db.from("parties").select("id").eq("id", party).eq("host_key", hostKey).maybeSingle();
+  return !!data;
+}
+
+async function activeSongs(party: string) {
+  const { data, error } = await db.from("songs").select("id, track_id, deleted_at")
+    .eq("party_id", party).order("created_at").order("id");
+  if (error) throw error;
+  return data ?? [];
+}
+
+// Tracks this playlist already has, counted per catalogue id.
+async function knownCounts(party: string, playlistId: string) {
+  const { data, error } = await db.from("apple_playlist_items").select("catalog_id")
+    .eq("party_id", party).eq("playlist_id", playlistId);
+  if (error) throw error;
+  const m = new Map<string, number>();
+  for (const r of data ?? []) m.set(r.catalog_id, (m.get(r.catalog_id) ?? 0) + 1);
+  return m;
+}
+
+async function remember(party: string, playlistId: string, ids: string[]) {
+  if (!ids.length) return;
+  const { error } = await db.from("apple_playlist_items")
+    .insert(ids.map((catalog_id) => ({ party_id: party, playlist_id: playlistId, catalog_id })));
+  if (error) throw error;
+}
+
+// Song details for tracks added in the Music app.
+async function catalogSongs(ids: string[]) {
+  const country = (Deno.env.get("APPLE_COUNTRY") || "gb").toLowerCase();
+  const out = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const res = await apple(`/catalog/${country}/songs?ids=${ids.slice(i, i + 100).join(",")}`, null);
+    // deno-lint-ignore no-explicit-any
+    for (const s of res?.data ?? []) out.set(String(s.id), s.attributes ?? {});
+  }
+  return out;
+}
+
+const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : null);
+const artUrl = (a: Record<string, unknown>) => {
+  // deno-lint-ignore no-explicit-any
+  const u = (a.artwork as any)?.url as string | undefined;
+  const url = u?.replace("{w}", "300").replace("{h}", "300");
+  return url && /^https:\/\/is[0-9]+-ssl\.mzstatic\.com\//.test(url) ? url : null;
+};
+
+// Pull in songs that are in the Apple playlist but not in the app (added on the iPad).
+async function pullNew(party: string, playlistId: string, ut: string) {
+  const inApple = await playlistCatalogIds(playlistId, ut);
+  const known = await knownCounts(party, playlistId);
+  const seen = new Map<string, number>();
+  const extra: string[] = [];
+  for (const id of inApple) {
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    if (n > (known.get(id) ?? 0)) extra.push(id);
+  }
+  if (!extra.length) return 0;
+  await remember(party, playlistId, extra);
+
+  const songs = await activeSongs(party);
+  const byTrack = new Map(songs.map((s) => [s.track_id, s]));
+  const info = await catalogSongs([...new Set(extra)]);
+  let added = 0;
+  for (const id of new Set(extra)) {
+    const existing = byTrack.get(`am:${id}`);
+    if (existing) {
+      // Someone deleted it in the app, then it was added again in Apple Music: bring it back.
+      if (existing.deleted_at) {
+        await db.from("songs").update({ deleted_at: null, deleted_by: null }).eq("id", existing.id);
+        added++;
+      }
+      continue;
+    }
+    const a = info.get(id);
+    if (!a) continue;
+    const { error } = await db.from("songs").insert({
+      party_id: party, track_id: `am:${id}`,
+      title: cap(a.name, 300) ?? "Unknown song", artist: cap(a.artistName, 300) ?? "Unknown artist",
+      album: cap(a.albumName, 300), year: cap(a.releaseDate, 4), image: artUrl(a),
+      requested_by: IMPORT_NAME, singers: ["Anyone"],
+    });
+    if (!error) added++;
+  }
+  return added;
+}
+
+// Add app songs that aren't in the Apple playlist yet.
+async function pushNew(party: string, playlistId: string, ut: string) {
+  const known = await knownCounts(party, playlistId);
+  const todo = (await activeSongs(party))
+    .filter((s) => !s.deleted_at)
+    .map((s) => catalogIdOf(s.track_id))
+    .filter((id): id is string => !!id && !known.has(id));
+  if (!todo.length) return 0;
+  await addTracks(playlistId, todo, ut);
+  await remember(party, playlistId, todo);
+  return todo.length;
+}
+
+async function newPlaylist(party: { id: string; name: string }, order: string[], ut: string) {
+  const pl = await createPlaylist(`🎤 ${party.name}`, order, ut);
+  await remember(party.id, pl.id, order);
+  await db.from("parties").update({ apple_playlist_id: pl.id, apple_playlist_url: pl.url }).eq("id", party.id);
+  return pl;
+}
+
+// ---------- handler ----------
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get("origin") ?? "";
+  const cors = {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    Vary: "Origin",
+  };
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+  let lockedParty: string | null = null;
+  let action: unknown = null;
+  try {
+    const body = await req.json();
+    action = body.action;
+    const { party: partyId, hostKey, userToken: newUserToken, force, order } = body;
+
+    if (action === "token") return json({ token: await developerToken() });
+
+    if (action === "status") {
+      const { data } = await db.from("apple_auth").select("updated_at").eq("id", 1).maybeSingle();
+      return json({ connected: !!data, since: data?.updated_at ?? null });
+    }
+
+    if (typeof partyId !== "string" || !/^[a-z0-9]{1,16}$/.test(partyId)) return json({ error: "Bad party" }, 400);
+    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id").eq("id", partyId).maybeSingle();
+    if (!party) return json({ error: "No such party" }, 404);
+
+    if (action === "connect") {
+      if (!(await isHost(partyId, hostKey))) return json({ error: "Host only" }, 403);
+      if (typeof newUserToken !== "string" || newUserToken.length < 20 || newUserToken.length > 2000) {
+        return json({ error: "Bad token" }, 400);
+      }
+      await apple("/me/storefront", newUserToken); // check it works before saving
+      await db.from("apple_auth").upsert({ id: 1, user_token: newUserToken, updated_at: new Date().toISOString() });
+      return json({ connected: true });
+    }
+
+    const ut = await userToken();
+    if (!ut) return json({ connected: false });
+
+    if (action === "sync" || action === "fresh") {
+      const isFresh = action === "fresh";
+      if (isFresh && !(await isHost(partyId, hostKey))) return json({ error: "Host only" }, 403);
+      const { data: got } = await db.rpc("apple_take_lock", { p_party: partyId, p_gap: isFresh || force ? 0 : 15 });
+      if (!got) return json({ connected: true, skipped: true, playlist: party.apple_playlist_id });
+      lockedParty = partyId;
+
+      let pulled = 0, pushed = 0;
+      let playlistId = party.apple_playlist_id as string | null;
+      if (isFresh || !playlistId) {
+        // A new playlist, in the order the site sends (song ids), or the order songs were added.
+        const songs = (await activeSongs(partyId)).filter((s) => !s.deleted_at);
+        const rank = new Map<number, number>((Array.isArray(order) ? order : []).map((id: number, i: number) => [Number(id), i]));
+        songs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+        const ids = songs.map((s) => catalogIdOf(s.track_id)).filter((id): id is string => !!id);
+        // Before leaving the old playlist, keep anything added to it on the iPad.
+        if (playlistId) pulled = await pullNew(partyId, playlistId, ut).catch(() => 0);
+        const pl = await newPlaylist(party, ids, ut);
+        playlistId = pl.id;
+        pushed = ids.length;
+        if (pulled) pushed += await pushNew(partyId, playlistId, ut);
+      } else {
+        try {
+          pulled = await pullNew(partyId, playlistId, ut);
+          pushed = await pushNew(partyId, playlistId, ut);
+        } catch (e) {
+          if (!(e instanceof AppleError && e.status === 404)) throw e;
+          // The playlist was deleted in Apple Music: start a new one.
+          const ids = (await activeSongs(partyId)).filter((s) => !s.deleted_at)
+            .map((s) => catalogIdOf(s.track_id)).filter((id): id is string => !!id);
+          playlistId = (await newPlaylist(party, ids, ut)).id;
+          pushed = ids.length;
+        }
+      }
+      await db.from("parties").update({ apple_synced_at: new Date().toISOString(), apple_sync_lock: null }).eq("id", partyId);
+      lockedParty = null;
+      return json({ connected: true, playlist: playlistId, pulled, pushed });
+    }
+
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    if (lockedParty) await db.from("parties").update({ apple_sync_lock: null }).eq("id", lockedParty);
+    if ((e as Error).message === "not-configured") return json({ error: "not-configured" }, 503);
+    if (e instanceof AppleError && (e.status === 401 || e.status === 403)) {
+      // Most likely the Music User Token expired or was revoked: ask the host to reconnect.
+      if (action !== "connect" && e.status === 403) await db.from("apple_auth").delete().eq("id", 1);
+      return json({ connected: false, expired: true, error: e.message }, 200);
+    }
+    return json({ error: String((e as Error).message ?? e) }, 500);
+  }
+});
