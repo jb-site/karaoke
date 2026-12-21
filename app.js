@@ -1074,7 +1074,7 @@ async function viewParty(partyId) {
     appleSyncing = true;
     if (loud) { apple.busy = true; renderApple(); }
     try {
-      const r = await appleCall({ action: "sync", party: partyId, force });
+      const r = await appleCall({ action: "sync", party: partyId, force, order: turnOrder(songs).map((s) => s.id) });
       if (r.connected === false) {
         apple.connected = false;
         if (r.expired) apple.note = "Your Apple Music sign-in has expired. Connect again.";
