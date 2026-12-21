@@ -4,7 +4,7 @@
 //   token                              -> { token }  developer token for MusicKit JS
 //   status                             -> { connected }
 //   connect  { party, hostKey, userToken } stores the owner's Music User Token
-//   sync     { party, force? }         adds new songs to the Apple playlist and pulls in
+//   sync     { party, force?, order? } adds new songs to the Apple playlist and pulls in
 //                                      songs added in the Music app (e.g. on the iPad)
 //   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
 //
@@ -130,11 +130,31 @@ async function isHost(party: string, hostKey: unknown) {
   return !!data;
 }
 
+// Older songs were added from Spotify search, so they have no Apple id. Find each one in
+// the Apple catalogue by title and artist, once, and save the Apple id on the song.
+async function matchOldSongs(songs: { id: number; track_id: string; title: string; artist: string; deleted_at: string | null }[]) {
+  const country = (Deno.env.get("APPLE_COUNTRY") || "gb").toLowerCase();
+  const taken = new Set(songs.map((s) => s.track_id));
+  for (const s of songs) {
+    if (s.deleted_at || catalogIdOf(s.track_id)) continue;
+    const term = `${s.title.replace(/\s*[([].*?[)\]]|\s+-\s+.*$/g, "")} ${s.artist}`.slice(0, 120);
+    try {
+      const res = await apple(`/catalog/${country}/search?types=songs&limit=1&term=${encodeURIComponent(term)}`, null);
+      const id = res?.results?.songs?.data?.[0]?.id;
+      if (!id || taken.has(`am:${id}`)) continue;
+      const { error } = await db.from("songs").update({ track_id: `am:${id}` }).eq("id", s.id);
+      if (!error) { taken.add(`am:${id}`); s.track_id = `am:${id}`; }
+    } catch { /* try again next sync */ }
+  }
+}
+
 async function activeSongs(party: string) {
-  const { data, error } = await db.from("songs").select("id, track_id, deleted_at")
+  const { data, error } = await db.from("songs").select("id, track_id, title, artist, deleted_at")
     .eq("party_id", party).order("created_at").order("id");
   if (error) throw error;
-  return data ?? [];
+  const songs = data ?? [];
+  if (songs.some((s) => !s.deleted_at && !catalogIdOf(s.track_id))) await matchOldSongs(songs);
+  return songs;
 }
 
 // Tracks this playlist already has, counted per catalogue id.
@@ -290,7 +310,7 @@ Deno.serve(async (req) => {
       let pulled = 0, pushed = 0;
       let playlistId = party.apple_playlist_id as string | null;
       if (isFresh || !playlistId) {
-        // A new playlist, in the order the site sends (song ids), or the order songs were added.
+        // A new playlist, in the order the site sends (song ids: taking turns), else as added.
         const songs = (await activeSongs(partyId)).filter((s) => !s.deleted_at);
         const rank = new Map<number, number>((Array.isArray(order) ? order : []).map((id: number, i: number) => [Number(id), i]));
         songs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
