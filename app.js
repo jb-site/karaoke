@@ -918,8 +918,10 @@ async function viewParty(partyId) {
   const $count = h("p", { class: "muted" });
   const $openSpotify = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
     h("span", { class: "dot-spotify", "aria-hidden": "true" }), "Open in Spotify");
-  const $openApple = h("a", { class: "btn btn-ghost", target: "_blank", rel: "noopener", hidden: true },
-    h("span", { class: "dot-apple", "aria-hidden": "true" }), "Open in Apple Music");
+  // Hosts get an Apple Music button; its dot shows whether the playlist is in step.
+  const $appleDot = h("span", { class: "dot-apple", "aria-hidden": "true" });
+  const $appleBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", hidden: !isHost,
+    onclick: () => togglePanel("apple") }, $appleDot, "Apple Music");
 
   // Singers and Share open as panels under the title, one at a time.
   let openPanel = null;
@@ -927,6 +929,10 @@ async function viewParty(partyId) {
     openPanel = openPanel === name ? null : name;
     $guests.hidden = openPanel !== "guests";
     sharePanel.hidden = openPanel !== "share";
+    $applePanel.hidden = openPanel !== "apple";
+    $appleBtn.setAttribute("aria-expanded", String(openPanel === "apple"));
+    $appleBtn.classList.toggle("on", openPanel === "apple");
+    if (openPanel === "apple") appleInfo();
     $guestsBtn.setAttribute("aria-expanded", String(openPanel === "guests"));
     $inviteBtn.setAttribute("aria-expanded", String(openPanel === "share"));
     $guestsBtn.classList.toggle("on", openPanel === "guests");
@@ -943,7 +949,7 @@ async function viewParty(partyId) {
       $guestsBtn,
       $inviteBtn,
       h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette() }, "Song roulette"),
-      $openApple,
+      $appleBtn,
       $openSpotify));
 
   // --- guest list: who's at this party ---
@@ -1006,48 +1012,118 @@ async function viewParty(partyId) {
   if (isHost) $syncBtn = h("button", { class: "btn btn-ghost", onclick: onSync });
 
   // --- Apple Music: one playlist in the owner's library, kept up to date ---
-  const $appleBox = h("div", { class: "apple-box" });
-  let apple = { connected: null, busy: false, note: "" };
+  const $applePanel = h("section", { class: "card apple-card", hidden: true });
+  // connected: null = checking, false, true or "not-configured". info: what Apple says
+  // about the playlist (null = no playlist), or undefined until we've asked.
+  let apple = { connected: null, busy: false, note: "", info: undefined, syncedAt: null, playlists: [] };
+  const catId = (s) => (/^am:(\d+)$/.exec(s.track_id) ?? [])[1] ?? null;
+  // Compare the Apple playlist with the list: what's missing, what's extra, is it in turn order?
+  function appleHealth() {
+    const tracks = apple.info?.tracks ?? [];
+    const inApple = new Set(tracks);
+    const listIds = songs.map(catId);
+    const waiting = songs.filter((s, i) => !listIds[i] || !inApple.has(listIds[i]));
+    const live = new Set(listIds.filter(Boolean));
+    const extra = tracks.filter((id) => !live.has(id));
+    const want = turnOrder(songs).map(catId).filter((id) => id && inApple.has(id));
+    const have = tracks.filter((id) => live.has(id));
+    const outOfOrder = want.some((id, i) => have[i] !== id);
+    return { waiting, extra, outOfOrder, count: tracks.length };
+  }
+  const ago = (t) => {
+    if (!t) return "";
+    const m = Math.round((Date.now() - new Date(t)) / 60000);
+    return m < 1 ? "just now" : m < 60 ? `${m} min ago` : new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
   function renderApple() {
-    const link = applePlaylistLink(party);
-    $openApple.hidden = !(isHost && link);
-    if (link) $openApple.href = link;
     if (!isHost) return;
+    const has = !!party.apple_playlist_id;
+    const link = applePlaylistLink(party);
     const btn = (label, onclick, cls = "btn-ghost") =>
       h("button", { class: `btn ${cls}`, type: "button", disabled: apple.busy, onclick }, label);
-    let body;
+    const line = (cls, text) => h("p", { class: `apple-state ${cls}`, text });
+    let body = [];
+    let dot = "off";
     if (apple.connected === null) body = [h("p", { class: "muted small", text: "Checking Apple Music…" })];
-    else if (apple.connected === "not-configured") body = [h("p", { class: "muted small", text: "Add the Apple key to Supabase to switch this on." })];
+    else if (apple.connected === "not-configured") body = [h("p", { class: "muted", text: "Add the Apple key to Supabase to switch this on." })];
     else if (!apple.connected) {
       body = [
-        h("p", { class: "muted", text: "Sign in to your Apple Music once. New songs then go straight into a playlist in your library, and songs you add to it on the iPad show up here." }),
+        h("p", { class: "muted", text: "Sign in to your Apple Music once. Songs then go into a playlist in your library, and songs you add to it on the iPad show up here." }),
         btn(apple.busy ? "Connecting…" : "Connect Apple Music", connectApple, "btn-accent"),
       ];
-    } else {
+    } else if (!has) {
       body = [
-        h("p", { class: "muted", text: party.apple_playlist_id
-          ? "New songs are added automatically. Apple Music can't reorder a playlist, so for a new order make a fresh one."
-          : "Connected. Make the playlist, then new songs are added automatically." }),
+        h("p", { class: "muted", text: "No Apple Music playlist for this party yet. It's made in your library in Taking turns order, then new songs are added as they come in." }),
+        btn(apple.busy ? "Making it…" : "Create Apple Music playlist", () => syncApple({ force: true, loud: true }), "btn-accent"),
+      ];
+    } else if (apple.info === undefined) {
+      body = [h("p", { class: "muted small", text: "Checking the playlist…" })];
+      dot = "ok";
+    } else {
+      const { waiting, extra, outOfOrder, count } = appleHealth();
+      const name = apple.info?.name || `🎤 ${party.name}`;
+      const states = [];
+      if (waiting.length) states.push(line("warn", `${waiting.length === 1 ? "1 song isn't" : `${waiting.length} songs aren't`} in it yet: ${waiting.slice(0, 3).map((s) => s.title).join(", ")}${waiting.length > 3 ? "…" : ""}`));
+      if (outOfOrder) states.push(line("warn", "It's not in Taking turns order. Apple can't reorder a playlist, so make a fresh one to fix it."));
+      if (extra.length) states.push(line("muted", `${extra.length === 1 ? "1 song was" : `${extra.length} songs were`} deleted here but ${extra.length === 1 ? "is" : "are"} still in Apple Music. Skip ${extra.length === 1 ? "it" : "them"}, or make a fresh playlist.`));
+      if (!states.length) states.push(line("ok", "Up to date and in Taking turns order ✓"));
+      dot = waiting.length || outOfOrder ? "warn" : "ok";
+      body = [
+        h("div", { class: "apple-head" },
+          h("strong", { text: name }),
+          h("span", { class: "muted small", text: `${count === 1 ? "1 song" : `${count} songs`}${apple.syncedAt ? ` · synced ${ago(apple.syncedAt)}` : ""}` })),
+        ...states,
         h("div", { class: "row wrap" },
-          party.apple_playlist_id
-            ? [btn(apple.busy ? "Working…" : "Sync now", () => syncApple({ force: true, loud: true })),
-               btn("Make a fresh playlist", freshApple)]
-            : btn(apple.busy ? "Working…" : "Create Apple Music playlist", () => syncApple({ force: true, loud: true }), "btn-accent"),
-          link ? h("a", { class: "btn btn-ghost", href: link, target: "_blank", rel: "noopener" }, "Open in Apple Music") : null),
+          link ? h("a", { class: "btn btn-accent", href: link, target: "_blank", rel: "noopener" }, "Open in Apple Music") : null,
+          waiting.length ? btn(apple.busy ? "Working…" : "Add missing songs", () => syncApple({ force: true, loud: true })) : null,
+          btn("Make a fresh playlist", freshApple, outOfOrder || extra.length ? "btn-accent" : "btn-ghost")),
+        h("p", { class: "small muted", text: "Songs are added automatically while this page is open." }),
       ];
     }
-    if (apple.note) body.push(h("p", { class: "small muted", text: apple.note }));
-    $appleBox.replaceChildren(...body);
+    // Every Apple Music playlist made for this party that's still in the library.
+    const all = apple.playlists ?? [];
+    if (apple.connected === true && all.length && (all.length > 1 || !all[0].current)) {
+      body.push(h("hr"), h("h3", { class: "apple-sub", text: `This party's playlists in Apple Music (${all.length})` }),
+        h("ul", { class: "apple-list" }, all.map((p) => h("li", { class: p.current ? "current" : "" },
+          h("div", {},
+            h("a", { href: `https://music.apple.com/library/playlist/${p.id}`, target: "_blank", rel: "noopener", text: p.name || "Untitled" }),
+            h("div", { class: "muted small", text: `${p.count === 1 ? "1 song" : `${p.count} songs`}${p.made ? ` · made ${new Date(p.made).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}` })),
+          h("span", { class: `apple-tag ${p.current ? "ok" : ""}`, text: p.current ? "Synced" : "Old copy" })))),
+        all.some((p) => !p.current) ? h("p", { class: "small muted", text: "Old copies aren't updated. Apple doesn't let apps delete playlists, so delete them in the Music app to avoid picking the wrong one." }) : null);
+    }
+    if (apple.note) body.push(h("p", { class: "small apple-state warn", text: apple.note }));
+    $appleDot.className = `dot-apple ${dot}`;
+    $applePanel.replaceChildren(
+      h("div", { class: "row guests-head" }, h("h2", { text: "Apple Music" })),
+      ...body);
   }
   async function appleStatus() {
     try {
       const r = await appleCall({ action: "status" });
       apple.connected = r.connected;
-      if (r.connected) loadMusicKit().catch(() => {});
+      if (r.connected && party.apple_playlist_id) appleInfo();
     } catch (e) {
       apple.connected = e.code === "not-configured" ? "not-configured" : false;
     }
     renderApple();
+  }
+  // Ask Apple whether the playlist is still there, and what's in it.
+  async function appleInfo() {
+    if (!isHost || !apple.connected || apple.connected === "not-configured") return;
+    try {
+      const r = await appleCall({ action: "info", party: partyId });
+      if (r.connected === false) { apple.connected = false; return; }
+      apple.playlists = r.playlists ?? [];
+      const cur = apple.playlists.find((p) => p.current);
+      if (!cur) {
+        if (r.gone) apple.note = "The synced playlist was deleted in Apple Music. Make a new one.";
+        party.apple_playlist_id = null; party.apple_playlist_url = null;
+        apple.info = null;
+      } else {
+        apple.info = cur;
+        apple.syncedAt = r.syncedAt;
+      }
+    } catch { /* keep what we had */ } finally { renderApple(); }
   }
   async function connectApple() {
     apple.busy = true; apple.note = ""; renderApple();
@@ -1058,9 +1134,9 @@ async function viewParty(partyId) {
       const r = await appleCall({ action: "connect", party: partyId, hostKey, userToken });
       apple.connected = !!r.connected;
       if (!r.connected) throw new Error("Apple Music didn't accept the sign-in. Is your subscription active?");
-      apple.busy = false;
       toast("Apple Music connected ✓");
-      await syncApple({ force: true, loud: true });
+      apple.busy = false;
+      if (party.apple_playlist_id) appleInfo();
     } catch (e) {
       apple.note = e.code === "not-configured" ? "The Apple key isn't in Supabase yet." : (e.message || "Couldn't connect.");
     } finally {
@@ -1072,44 +1148,48 @@ async function viewParty(partyId) {
   async function syncApple({ force = false, loud = false } = {}) {
     if (appleSyncing || (!party.apple_playlist_id && !loud)) return;
     appleSyncing = true;
-    if (loud) { apple.busy = true; renderApple(); }
+    if (loud) { apple.busy = true; apple.note = ""; renderApple(); }
     try {
       const r = await appleCall({ action: "sync", party: partyId, force, order: turnOrder(songs).map((s) => s.id) });
       if (r.connected === false) {
         apple.connected = false;
         if (r.expired) apple.note = "Your Apple Music sign-in has expired. Connect again.";
-        if (loud) toast("Connect Apple Music first");
       } else if (r.playlist) {
         if (r.playlist !== party.apple_playlist_id) {
           const { data } = await db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle();
           Object.assign(party, data ?? { apple_playlist_id: r.playlist });
         }
-        apple.note = "";
-        if (r.pulled) await refresh();
-        if (loud) toast(r.skipped ? "Apple Music is up to date ✓" : `Apple Music playlist is up to date ✓${r.pulled ? ` · ${r.pulled} from the iPad` : ""}`);
+        if (r.pulled) { await refresh(); toast(`${r.pulled === 1 ? "1 song" : `${r.pulled} songs`} added from Apple Music`); }
+        if (r.recreated) toast("The Apple Music playlist had been deleted, so a new one was made ✓");
+        else if (r.created && loud) toast(`Apple Music playlist made with ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} ✓`);
+        else if (loud) toast(r.skipped ? "Already syncing. Try again in a moment." : r.pushed ? `Added ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} to Apple Music ✓` : "Apple Music already has every song ✓");
+        if (isHost && (loud || r.pushed || r.pulled || !openPanel || openPanel === "apple")) await appleInfo();
       }
-    } catch (e) {
+    } catch {
       if (loud) toast("Couldn't reach Apple Music. Try again.");
     } finally {
       appleSyncing = false; apple.busy = false; renderApple();
     }
   }
   async function freshApple() {
-    if (!confirm("Make a new Apple Music playlist in the list's current order? The old one stays in your library; delete it there if you like.")) return;
-    apple.busy = true; renderApple();
+    if (!confirm("Make a new Apple Music playlist in Taking turns order?\n\nApple doesn't let apps delete playlists, so the old one stays in your library. Delete it in the Music app if you like.")) return;
+    apple.busy = true; apple.note = ""; renderApple();
     try {
       const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: turnOrder(songs).map((s) => s.id) });
       if (r.connected === false) { apple.connected = false; return toast("Connect Apple Music first"); }
       const { data } = await db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle();
       if (data) Object.assign(party, data);
       if (r.pulled) await refresh();
-      toast("Fresh Apple Music playlist made ✓ Pick it in Music on the Apple TV.");
+      toast("Fresh playlist made ✓ Pick it in Music on the Apple TV.");
+      await appleInfo();
     } catch {
       toast("Couldn't make the playlist. Try again.");
     } finally {
       apple.busy = false; renderApple();
     }
   }
+
+
   const sharePanel = h("section", { class: "card host-card", hidden: true },
       h("h2", { text: "Share" }),
       h("p", { class: "muted", text: "Anyone with this link can add songs." }),
@@ -1126,9 +1206,6 @@ async function viewParty(partyId) {
           onclick: () => navigator.share({ title: party.name, text: "Add your karaoke songs 🎤", url: guestLink }).catch(() => {}),
         }, "More options") : null),
       ...(isHost ? [h("hr"),
-      h("h2", { text: "Apple Music playlist" }),
-      $appleBox,
-      h("hr"),
       h("h2", { text: "Spotify playlist" }),
       h("p", { class: "muted", text: "Creates the playlist in your Spotify. Press again any time to bring it up to date." }),
       $syncBtn,
@@ -1239,7 +1316,7 @@ async function viewParty(partyId) {
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
     $list, $deleted);
 
-  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel,
+  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel,
     h("div", { class: "party-grid" }, addCard, listCard)));
 
   // --- behaviour ---
@@ -1534,7 +1611,8 @@ async function viewParty(partyId) {
       db.from("party_guests").select("person_id").eq("party_id", partyId),
       db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle(),
     ]);
-    if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); renderApple(); }
+    if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); apple.info = undefined; renderApple(); appleInfo(); }
+    else if (isHost) renderApple();
     if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderAddAs(); }
     if (!error) {
       songs = data.filter((s) => !s.deleted_at);

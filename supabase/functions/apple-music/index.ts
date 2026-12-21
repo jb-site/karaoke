@@ -7,6 +7,8 @@
 //   sync     { party, force?, order? } adds new songs to the Apple playlist and pulls in
 //                                      songs added in the Music app (e.g. on the iPad)
 //   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
+//   info     { party }                 the party's playlists that still exist in Apple Music:
+//                                      the one being synced (with its tracks) and older copies
 //
 // Apple's API can add tracks to a library playlist but can't remove or reorder them,
 // so a new order means a new playlist.
@@ -102,6 +104,15 @@ async function playlistCatalogIds(playlistId: string, ut: string): Promise<strin
     if (!page?.next) break;
   }
   return out;
+}
+
+async function playlistExists(id: string, ut: string) {
+  try {
+    return !!(await apple(`/me/library/playlists/${id}`, ut))?.data?.[0];
+  } catch (e) {
+    if (e instanceof AppleError && e.status === 404) return false;
+    throw e;
+  }
 }
 
 async function addTracks(playlistId: string, ids: string[], ut: string) {
@@ -249,7 +260,10 @@ async function pushNew(party: string, playlistId: string, ut: string) {
 }
 
 async function newPlaylist(party: { id: string; name: string }, order: string[], ut: string) {
-  const pl = await createPlaylist(`🎤 ${party.name}`, order, ut);
+  // Number later copies, so they're easy to tell apart in the Music app.
+  const { data: rows } = await db.from("apple_playlist_items").select("playlist_id").eq("party_id", party.id);
+  const n = new Set((rows ?? []).map((r) => r.playlist_id)).size;
+  const pl = await createPlaylist(`🎤 ${party.name}${n ? ` (${n + 1})` : ""}`, order, ut);
   await remember(party.id, pl.id, order);
   await db.from("parties").update({ apple_playlist_id: pl.id, apple_playlist_url: pl.url }).eq("id", party.id);
   return pl;
@@ -300,6 +314,34 @@ Deno.serve(async (req) => {
     const ut = await userToken();
     if (!ut) return json({ connected: false });
 
+    if (action === "info") {
+      const { data: p2 } = await db.from("parties").select("apple_synced_at").eq("id", partyId).maybeSingle();
+      const { data: rows } = await db.from("apple_playlist_items").select("playlist_id, created_at")
+        .eq("party_id", partyId).order("created_at");
+      const ids = [...new Set([...(rows ?? []).map((r) => r.playlist_id), party.apple_playlist_id].filter(Boolean))] as string[];
+      const made = new Map<string, string>();
+      for (const r of rows ?? []) if (!made.has(r.playlist_id)) made.set(r.playlist_id, r.created_at);
+      const playlists = [];
+      for (const id of ids) {
+        let pl;
+        try {
+          pl = (await apple(`/me/library/playlists/${id}`, ut))?.data?.[0];
+        } catch (e) {
+          if (!(e instanceof AppleError && e.status === 404)) throw e;
+        }
+        if (!pl) continue; // deleted in the Music app
+        const current = id === party.apple_playlist_id;
+        const tracks = await playlistCatalogIds(id, ut);
+        playlists.push({ id, name: pl.attributes?.name ?? null, current, made: made.get(id) ?? null, count: tracks.length, ...(current ? { tracks } : {}) });
+      }
+      if (party.apple_playlist_id && !playlists.some((p) => p.current)) {
+        // The synced one was deleted in the Music app: forget it, so the site offers a new one.
+        await db.from("parties").update({ apple_playlist_id: null, apple_playlist_url: null }).eq("id", partyId);
+        return json({ connected: true, playlists, gone: true });
+      }
+      return json({ connected: true, syncedAt: p2?.apple_synced_at ?? null, playlists });
+    }
+
     if (action === "sync" || action === "fresh") {
       const isFresh = action === "fresh";
       if (isFresh && !(await isHost(partyId, hostKey))) return json({ error: "Host only" }, 403);
@@ -309,6 +351,13 @@ Deno.serve(async (req) => {
 
       let pulled = 0, pushed = 0;
       let playlistId = party.apple_playlist_id as string | null;
+      let recreated = false;
+      // Deleted in the Music app? Apple reports an empty playlist and a deleted one the same
+      // way when reading tracks, so ask for the playlist itself.
+      if (playlistId && !isFresh && !(await playlistExists(playlistId, ut))) {
+        playlistId = null;
+        recreated = true;
+      }
       if (isFresh || !playlistId) {
         // A new playlist, in the order the site sends (song ids: taking turns), else as added.
         const songs = (await activeSongs(partyId)).filter((s) => !s.deleted_at);
@@ -322,21 +371,12 @@ Deno.serve(async (req) => {
         pushed = ids.length;
         if (pulled) pushed += await pushNew(partyId, playlistId, ut);
       } else {
-        try {
-          pulled = await pullNew(partyId, playlistId, ut);
-          pushed = await pushNew(partyId, playlistId, ut);
-        } catch (e) {
-          if (!(e instanceof AppleError && e.status === 404)) throw e;
-          // The playlist was deleted in Apple Music: start a new one.
-          const ids = (await activeSongs(partyId)).filter((s) => !s.deleted_at)
-            .map((s) => catalogIdOf(s.track_id)).filter((id): id is string => !!id);
-          playlistId = (await newPlaylist(party, ids, ut)).id;
-          pushed = ids.length;
-        }
+        pulled = await pullNew(partyId, playlistId, ut);
+        pushed = await pushNew(partyId, playlistId, ut);
       }
       await db.from("parties").update({ apple_synced_at: new Date().toISOString(), apple_sync_lock: null }).eq("id", partyId);
       lockedParty = null;
-      return json({ connected: true, playlist: playlistId, pulled, pushed });
+      return json({ connected: true, playlist: playlistId, pulled, pushed, created: isFresh || !party.apple_playlist_id || recreated, recreated });
     }
 
     return json({ error: "Unknown action" }, 400);
