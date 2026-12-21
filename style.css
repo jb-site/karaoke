@@ -106,7 +106,14 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .btn[hidden] { display: none; }
 .dot-spotify { width: 14px; height: 14px; border-radius: 50%; background: #1ed760; }
 .dot-apple { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(135deg, #fa5c74, #fb233b); }
-.apple-box .row { margin-top: 8px; }
+.dot-apple.off { background: #55556a; }
+.dot-apple.ok { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+.dot-apple.warn { background: #ffb020; box-shadow: 0 0 8px #ffb020; }
+.apple-card .row { margin-top: 10px; }
+.apple-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.apple-state { margin: 6px 0; font-size: 0.95em; }
+.apple-state.ok { color: #3ddc84; }
+.apple-state.warn { color: #ffb020; }
 .linkish { background: none; border: 0; color: var(--accent); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; }
 .row { display: flex; gap: 10px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
@@ -624,3 +631,11 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .add-as-label { font-weight: 600; font-size: 14px; color: var(--muted); }
 .add-as.on { border-color: rgba(255, 176, 32, 0.6); background: rgba(255, 176, 32, 0.1); }
 .add-as.on .add-as-label { color: #ffb020; }
+
+.apple-sub { font-size: 1rem; margin: 4px 0 8px; }
+.apple-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.apple-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.apple-list li.current { border-color: rgba(61, 220, 132, 0.5); }
+.apple-list a { color: var(--text); font-weight: 600; }
+.apple-tag { font-size: 0.8em; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted, #9a9ab0); white-space: nowrap; }
+.apple-tag.ok { background: rgba(61, 220, 132, 0.15); color: #3ddc84; }
