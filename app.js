@@ -955,7 +955,7 @@ async function viewParty(partyId) {
     const { error } = await db.rpc("set_guest", { p_party: partyId, p_person: person.id, p_here: here });
     if (error) { toast("That didn't work. Try again."); return false; }
     if (here) guestIds.add(person.id); else guestIds.delete(person.id);
-    renderGuests(); renderJoin(); renderList();
+    renderGuests(); renderJoin(); renderAddAs(); renderList();
     return true;
   }
   const $guests = h("section", { class: "card guests-card", hidden: true });
@@ -1150,6 +1150,41 @@ async function viewParty(partyId) {
     $join.replaceChildren(h("span", { text: "Are you at this party?" }),
       h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join"));
   }
+  // The owner can add a song for someone else: a guest's request, or a fix to the list.
+  let addAs = ""; // "" = me, otherwise a person's name
+  const NEW_PERSON = "\u0000new";
+  const $addAs = h("select", { class: "field field-sm", "aria-label": "Add songs as" });
+  const $addAsNew = h("input", { class: "field field-sm", placeholder: "Their name", maxlength: "40",
+    autocomplete: "off", enterkeyhint: "done", "aria-label": "Their name", hidden: true });
+  const $addAsRow = h("div", { class: "add-as", hidden: true },
+    h("label", { class: "add-as-label", text: "Adding as" }), $addAs, $addAsNew);
+  function renderAddAs() {
+    $addAsRow.hidden = !isOwner();
+    if ($addAsRow.hidden) return;
+    const here = guests().filter((p) => p.id !== me?.id).sort((a, b) => a.name.localeCompare(b.name));
+    const others = visiblePeople().filter((p) => p.id !== me?.id && !guestIds.has(p.id));
+    const opt = (p) => h("option", { value: p.name, text: p.name });
+    const known = !addAs || personByName(addAs);
+    $addAs.replaceChildren(
+      h("option", { value: "", text: `Me (${me.name})` }),
+      here.length ? h("optgroup", { label: "At this party" }, here.map(opt)) : null,
+      others.length ? h("optgroup", { label: "Everyone else" }, others.map(opt)) : null,
+      h("option", { value: NEW_PERSON, text: "Someone new…" }));
+    if (!$addAsNew.hidden) $addAs.value = NEW_PERSON;
+    else $addAs.value = known ? (personByName(addAs)?.name ?? "") : "";
+    $addAsRow.classList.toggle("on", !!addAs);
+  }
+  $addAs.addEventListener("change", () => {
+    const isNew = $addAs.value === NEW_PERSON;
+    $addAsNew.hidden = !isNew;
+    addAs = isNew ? $addAsNew.value.replace(/\s+/g, " ").trim() : $addAs.value;
+    if (isNew) $addAsNew.focus();
+    $addAsRow.classList.toggle("on", !!addAs);
+  });
+  $addAsNew.addEventListener("input", () => {
+    addAs = $addAsNew.value.replace(/\s+/g, " ").trim();
+    $addAsRow.classList.toggle("on", !!addAs);
+  });
   const $search = h("input", {
     class: "field search", type: "search", placeholder: "Song or artist", autocomplete: "off",
     enterkeyhint: "search", "aria-label": "Search songs",
@@ -1186,6 +1221,7 @@ async function viewParty(partyId) {
   const addCard = h("section", { class: "card add-card" },
     h("h2", { text: "Add a song" }),
     $join,
+    $addAsRow,
     h("div", { class: "search-wrap" }, h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search),
     $results, $ideasBtn, $ideas);
 
@@ -1330,7 +1366,10 @@ async function viewParty(partyId) {
   $search.addEventListener("input", () => runSearch($search.value.trim()));
 
   async function addSong(track, btn) {
-    const name = myName();
+    if (isOwner() && !$addAsNew.hidden && !addAs) { $addAsNew.focus(); return toast("Type their name first"); }
+    if (isOwner() && addAs && isAnyone(addAs)) return toast("Pick a real name");
+    const forSomeone = isOwner() && addAs && !sameName(addAs, myName());
+    const name = forSomeone ? (personByName(addAs)?.name ?? addAs) : myName();
     const existing = onList(track.id);
     if (existing) return toast(`Already on the list, picked by ${existing.requested_by}`);
     const binned = deleted.find((s) => s.track_id === track.id);
@@ -1349,13 +1388,15 @@ async function viewParty(partyId) {
       if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
       return toast("Couldn't add that. Try again.");
     }
+    // Someone new has now been created, so they show up in the picker from here on.
+    if (forSomeone && !$addAsNew.hidden) { $addAsNew.hidden = true; $addAsNew.value = ""; addAs = name; }
     // Whoever adds a song joins the party's guest list.
     const joiners = [name];
     Promise.all(joiners.map(async (n) => {
       const p = personByName(n) ?? await registerPerson(n).catch(() => null);
       if (p && !guestIds.has(p.id)) await db.rpc("set_guest", { p_party: partyId, p_person: p.id, p_here: true });
     })).then(() => refresh());
-    toast(`Added ${track.title} 🎤`);
+    toast(forSomeone ? `Added ${track.title} for ${name} 🎤` : `Added ${track.title} 🎤`);
     await refresh();
     syncApple();
   }
@@ -1494,7 +1535,7 @@ async function viewParty(partyId) {
       db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle(),
     ]);
     if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); renderApple(); }
-    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); }
+    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderAddAs(); }
     if (!error) {
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
