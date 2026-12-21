@@ -536,7 +536,7 @@ export const sameSong = (song, idea) =>
   baseTitle(song.title) === baseTitle(idea.title) &&
   (norm(song.artist).includes(firstArtist(idea.artist)) || norm(idea.artist).includes(firstArtist(song.artist)));
 
-const shuffle = (arr) => {
+export const shuffle = (arr) => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
