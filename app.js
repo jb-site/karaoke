@@ -686,6 +686,9 @@ async function syncPlaylist(party, songs, hostKey) {
   return { id, missing };
 }
 
+// Who songs added straight to the Apple Music playlist are from, until someone says.
+const APPLE_ADDED = "Apple Music";
+
 // ---------- taking turns ----------
 // Everyone sings once before anyone sings twice. Sung songs (played_at) stay at the top. Each round goes in the order people
 // first appear on the list; a duet uses up a turn for each of its singers.
@@ -1562,6 +1565,24 @@ async function viewParty(partyId) {
     await refresh();
   }
 
+  // Songs added straight to the Apple Music playlist (on the Apple TV or iPad) arrive
+  // without a name. Anyone can say who added them; that person then sings it.
+  function adderPicker(song) {
+    const names = (guests().length ? guests() : people.filter((p) => !isTestName(p.name)))
+      .map((p) => p.name).sort((a, b) => a.localeCompare(b));
+    const sel = h("select", { class: "adder-pick", "aria-label": `Who added ${song.title}?` },
+      h("option", { value: "", text: "Who added this?" }),
+      names.map((n) => h("option", { value: n, text: n })));
+    sel.addEventListener("change", async () => {
+      if (!sel.value) return;
+      const { error } = await db.rpc("set_song_adder", { p_song_id: song.id, p_name: sel.value });
+      if (error) { sel.value = ""; return toast("Couldn't save that. Try again."); }
+      toast(`${song.title} is now ${sel.value}'s`);
+      refresh();
+    });
+    return sel;
+  }
+
   async function setSung(song, played) {
     const { error } = await db.rpc("set_song_played", { p_song_id: song.id, p_played: played });
     if (error) return toast("Couldn't save that. Try again.");
@@ -1616,7 +1637,8 @@ async function viewParty(partyId) {
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
-          h("div", { class: "t-artist" }, s.artist, " · ", nameTag(s.requested_by, false))),
+          h("div", { class: "t-artist" }, s.artist, " · ", nameTag(s.requested_by, false)),
+          s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,

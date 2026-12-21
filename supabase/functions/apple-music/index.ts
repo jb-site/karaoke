@@ -25,7 +25,7 @@ const ALLOWED_ORIGINS = [
   "http://127.0.0.1:8000",
 ];
 const API = "https://api.music.apple.com/v1";
-const IMPORT_NAME = "iPad";
+const IMPORT_NAME = "Apple Music"; // the site lets anyone change this to who really added it
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
