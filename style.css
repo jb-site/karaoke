@@ -105,6 +105,8 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .btn-ghost:hover { background: rgba(255, 255, 255, 0.14); }
 .btn[hidden] { display: none; }
 .dot-spotify { width: 14px; height: 14px; border-radius: 50%; background: #1ed760; }
+.dot-apple { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(135deg, #fa5c74, #fb233b); }
+.apple-box .row { margin-top: 8px; }
 .linkish { background: none; border: 0; color: var(--accent); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; }
 .row { display: flex; gap: 10px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
