@@ -9,6 +9,7 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 - **Playlist:** the host logs in to Spotify in the browser (PKCE, no secret) and the app creates or updates a private playlist
 
 - **Apple Music:** `supabase/functions/apple-music` keeps one playlist per party in the owner's Apple Music library (MusicKit). New songs are added as they come in; songs added to that playlist on the iPad are pulled back into the list (as "iPad"). Apple can't reorder or remove tracks, so **Make a fresh playlist** builds a new one in the current order. Secrets: `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (whole .p8). Migration 013.
+- **Need ideas?:** half the suggestions come from `ideas.js` (our hand-tagged list), half from `supabase/functions/apple-ideas`: Apple Music's own karaoke ("Sing") playlists for each vibe, and top songs by artists similar to those on the list. Same Apple secrets; developer token only.
 
 ## How it works
 

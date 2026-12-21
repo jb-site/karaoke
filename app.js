@@ -1,7 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
-import { VIBES, LEVELS, byVibe, likeTheList } from "./ideas.js";
+import { VIBES, LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
 
 // ---------- helpers ----------
 
@@ -1375,12 +1375,34 @@ async function viewParty(partyId) {
       const row = trackRow(track, true,
         because ? h("div", { class: "t-why", text: `Because ${because.requested_by} picked ${because.title}` }) : null);
       // The level sits after the song name, to keep each row short.
-      if (!because) {
+      if (!because && idea) {
         const t = row.querySelector(".t-title");
         t.replaceChildren(h("span", { class: "t-name", text: track.title }), h("span", { class: "level", text: LEVELS[idea.level] }));
       }
       return row;
     }));
+  }
+
+  // Apple Music's ideas for the current tab, remembered for the visit.
+  const applePools = new Map();
+  async function applePool() {
+    const ids = ideasTab === "like"
+      ? songs.slice(-8).map((x) => x.track_id).filter((id) => id?.startsWith("am:")).map((id) => id.slice(3))
+      : [];
+    if (ideasTab === "like" && !ids.length) return [];
+    const key = ideasTab === "vibe" ? `vibe:${vibe}` : `like:${ids.join()}`;
+    if (!applePools.has(key)) {
+      applePools.set(key, db.functions.invoke("apple-ideas", { body: ideasTab === "vibe" ? { action: "vibe", vibe } : { action: "like", ids } })
+        .then(({ data, error }) => {
+          if (error) throw error;
+          return data.tracks ? data.tracks.map((track) => ({ track })) : (data.items ?? []);
+        })
+        .catch(() => { applePools.delete(key); return []; }));
+    }
+    const pool = await applePools.get(key);
+    // "because" names a song on the list by its id: swap in the song itself.
+    return pool.map((x) => (x.because ? { ...x, because: songs.find((s) => s.track_id === x.because) } : x))
+      .filter((x) => x.track && (ideasTab === "vibe" || x.because));
   }
 
   async function loadIdeas() {
@@ -1393,14 +1415,28 @@ async function viewParty(partyId) {
     renderIdeas();
     $ideaGrid.classList.add("loading");
     if (!ideaRows.length) $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
-    // Always aim for 8: look up 8 at a time, and top up from spares if Apple can't find some.
-    const found = [];
-    for (let i = 0; i < picks.length && found.length < IDEA_COUNT; i += IDEA_COUNT) {
+    // Half from Apple Music (its karaoke playlists, or songs by artists like the ones on the list),
+    // half from our own list. Always aim for 8: our list tops up whatever Apple can't fill.
+    const fromApple = shuffle((await applePool()).filter((x) => !onList(x.track.id) && !songs.some((s) => sameSong(s, x.track))));
+    if (seq !== ideasSeq) return;
+    const apple = [];
+    for (const x of fromApple) {
+      if (apple.length >= IDEA_COUNT / 2) break;
+      if (!apple.some((y) => y.track.id === x.track.id || sameSong(y.track, x.track))) apple.push(x);
+    }
+    const ours = [];
+    const clash = (x) => [...apple, ...ours].some((f) => f.track.id === x.track.id || sameSong(f.track, x.track));
+    for (let i = 0; i < picks.length && apple.length + ours.length < IDEA_COUNT; i += IDEA_COUNT) {
       const batch = await Promise.all(picks.slice(i, i + IDEA_COUNT).map(async (p) => {
         try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
       }));
       if (seq !== ideasSeq) return;
-      found.push(...batch.filter((x) => x && !found.some((f) => f.track.id === x.track.id)));
+      for (const x of batch) if (x && !clash(x)) ours.push(x);
+    }
+    const found = [];
+    while (apple.length || ours.length) {
+      if (ours.length) found.push(ours.shift());
+      if (apple.length) found.push(apple.shift());
     }
     $ideaGrid.classList.remove("loading");
     const height = $ideaGrid.offsetHeight;
