@@ -7,6 +7,7 @@
 //   sync     { party, force?, order? } adds new songs to the Apple playlist and pulls in
 //                                      songs added in the Music app (e.g. on the iPad)
 //   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
+//   night    { party, hostKey, on }    start/stop marking songs as sung from recently played
 //   info     { party }                 the party's playlists that still exist in Apple Music:
 //                                      the one being synced (with its tracks) and older copies
 //
@@ -143,7 +144,7 @@ async function isHost(party: string, hostKey: unknown) {
 
 // Older songs were added from Spotify search, so they have no Apple id. Find each one in
 // the Apple catalogue by title and artist, once, and save the Apple id on the song.
-async function matchOldSongs(songs: { id: number; track_id: string; title: string; artist: string; deleted_at: string | null }[]) {
+async function matchOldSongs(songs: { id: number; track_id: string; title: string; artist: string; deleted_at: string | null; played_at: string | null }[]) {
   const country = (Deno.env.get("APPLE_COUNTRY") || "gb").toLowerCase();
   const taken = new Set(songs.map((s) => s.track_id));
   for (const s of songs) {
@@ -160,7 +161,7 @@ async function matchOldSongs(songs: { id: number; track_id: string; title: strin
 }
 
 async function activeSongs(party: string) {
-  const { data, error } = await db.from("songs").select("id, track_id, title, artist, deleted_at")
+  const { data, error } = await db.from("songs").select("id, track_id, title, artist, deleted_at, played_at")
     .eq("party_id", party).order("created_at").order("id");
   if (error) throw error;
   const songs = data ?? [];
@@ -250,7 +251,7 @@ async function pullNew(party: string, playlistId: string, ut: string) {
 async function pushNew(party: string, playlistId: string, ut: string) {
   const known = await knownCounts(party, playlistId);
   const todo = (await activeSongs(party))
-    .filter((s) => !s.deleted_at)
+    .filter((s) => !s.deleted_at && !s.played_at)
     .map((s) => catalogIdOf(s.track_id))
     .filter((id): id is string => !!id && !known.has(id));
   if (!todo.length) return 0;
@@ -267,6 +268,42 @@ async function newPlaylist(party: { id: string; name: string }, order: string[],
   await remember(party.id, pl.id, order);
   await db.from("parties").update({ apple_playlist_id: pl.id, apple_playlist_url: pl.url }).eq("id", party.id);
   return pl;
+}
+
+// ---------- sung songs, from the account's recently played list ----------
+
+// Catalogue ids of recently played songs, newest first (all devices on the account).
+async function recentPlayed(ut: string): Promise<string[]> {
+  const res = await apple("/me/recent/played/tracks?types=songs,library-songs&limit=30", ut);
+  const out: string[] = [];
+  // deno-lint-ignore no-explicit-any
+  for (const t of res?.data ?? []) {
+    const pp = t.attributes?.playParams ?? {};
+    const id = t.type === "songs" ? t.id : (pp.catalogId ?? null);
+    if (id) out.push(String(id));
+  }
+  return out;
+}
+
+// Songs that have come to the top of the list since the last check count as played now.
+// Apple gives no play times, so plays from before "Start the night" sit in the snapshot.
+async function trackPlays(party: string, ut: string, snapshot: string[] | null) {
+  const cur = await recentPlayed(ut);
+  const prev = snapshot ?? [];
+  let fresh: string[];
+  if (!prev.length) fresh = cur;
+  else {
+    // Everything above where the previous newest song now sits is new.
+    const k = cur.indexOf(prev[0]);
+    fresh = k === -1 ? cur.filter((id) => !prev.includes(id)) : cur.slice(0, k);
+  }
+  await db.from("parties").update({ apple_recent_snapshot: cur }).eq("id", party);
+  if (!fresh.length) return 0;
+  const ids = new Set(fresh.map((id) => `am:${id}`));
+  const songs = (await activeSongs(party)).filter((s) => !s.deleted_at && !s.played_at && ids.has(s.track_id));
+  if (!songs.length) return 0;
+  await db.from("songs").update({ played_at: new Date().toISOString() }).in("id", songs.map((s) => s.id));
+  return songs.length;
 }
 
 // ---------- handler ----------
@@ -298,7 +335,7 @@ Deno.serve(async (req) => {
     }
 
     if (typeof partyId !== "string" || !/^[a-z0-9]{1,16}$/.test(partyId)) return json({ error: "Bad party" }, 400);
-    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id").eq("id", partyId).maybeSingle();
+    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id, apple_tracking_until, apple_recent_snapshot").eq("id", partyId).maybeSingle();
     if (!party) return json({ error: "No such party" }, 404);
 
     if (action === "connect") {
@@ -313,6 +350,18 @@ Deno.serve(async (req) => {
 
     const ut = await userToken();
     if (!ut) return json({ connected: false });
+
+    if (action === "night") {
+      if (!(await isHost(partyId, hostKey))) return json({ error: "Host only" }, 403);
+      if (body.on) {
+        const snap = await recentPlayed(ut);
+        const until = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
+        await db.from("parties").update({ apple_tracking_until: until, apple_recent_snapshot: snap }).eq("id", partyId);
+        return json({ connected: true, trackingUntil: until });
+      }
+      await db.from("parties").update({ apple_tracking_until: null }).eq("id", partyId);
+      return json({ connected: true, trackingUntil: null });
+    }
 
     if (action === "info") {
       const { data: p2 } = await db.from("parties").select("apple_synced_at").eq("id", partyId).maybeSingle();
@@ -360,7 +409,8 @@ Deno.serve(async (req) => {
       }
       if (isFresh || !playlistId) {
         // A new playlist, in the order the site sends (song ids: taking turns), else as added.
-        const songs = (await activeSongs(partyId)).filter((s) => !s.deleted_at);
+        // Songs already sung are left out, so the new playlist starts with who's next.
+        const songs = (await activeSongs(partyId)).filter((s) => !s.deleted_at && !s.played_at);
         const rank = new Map<number, number>((Array.isArray(order) ? order : []).map((id: number, i: number) => [Number(id), i]));
         songs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
         const ids = songs.map((s) => catalogIdOf(s.track_id)).filter((id): id is string => !!id);
@@ -374,9 +424,13 @@ Deno.serve(async (req) => {
         pulled = await pullNew(partyId, playlistId, ut);
         pushed = await pushNew(partyId, playlistId, ut);
       }
+      let sung = 0;
+      if (party.apple_tracking_until && new Date(party.apple_tracking_until) > new Date()) {
+        sung = await trackPlays(partyId, ut, party.apple_recent_snapshot).catch(() => 0);
+      }
       await db.from("parties").update({ apple_synced_at: new Date().toISOString(), apple_sync_lock: null }).eq("id", partyId);
       lockedParty = null;
-      return json({ connected: true, playlist: playlistId, pulled, pushed, created: isFresh || !party.apple_playlist_id || recreated, recreated });
+      return json({ connected: true, playlist: playlistId, pulled, pushed, sung, created: isFresh || !party.apple_playlist_id || recreated, recreated });
     }
 
     return json({ error: "Unknown action" }, 400);

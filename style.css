@@ -639,3 +639,11 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .apple-list a { color: var(--text); font-weight: 600; }
 .apple-tag { font-size: 0.8em; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted, #9a9ab0); white-space: nowrap; }
 .apple-tag.ok { background: rgba(61, 220, 132, 0.15); color: #3ddc84; }
+
+.song.sung { opacity: 0.55; }
+.song.sung .num { color: #3ddc84; }
+.sung-btn { background: none; border: 1px solid var(--line); color: var(--muted, #9a9ab0); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; flex: none; font-size: 0.9em; }
+.sung-btn:hover { border-color: #3ddc84; color: #3ddc84; }
+.sung-btn.on { background: rgba(61, 220, 132, 0.15); border-color: #3ddc84; color: #3ddc84; }
+.night { margin-top: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.night p { margin: 0; flex: 1 1 240px; }

@@ -687,15 +687,17 @@ async function syncPlaylist(party, songs, hostKey) {
 }
 
 // ---------- taking turns ----------
-// Everyone sings once before anyone sings twice. Each round goes in the order people
+// Everyone sings once before anyone sings twice. Sung songs (played_at) stay at the top. Each round goes in the order people
 // first appear on the list; a duet uses up a turn for each of its singers.
 function turnOrder(songs) {
   const k = (n) => n.trim().toLowerCase();
   const first = new Map();
   songs.forEach((s, i) => singersOf(s).forEach((n) => { if (!first.has(k(n))) first.set(k(n), i); }));
   const turns = new Map();
-  const left = songs.map((s, i) => ({ s, i, names: singersOf(s).map(k) }));
-  const out = [];
+  // Songs already sung come first, in the order they were sung, and count as turns taken.
+  const out = songs.filter((s) => s.played_at).sort((a, b) => a.played_at.localeCompare(b.played_at));
+  out.forEach((s) => singersOf(s).forEach((n) => turns.set(k(n), (turns.get(k(n)) ?? 0) + 1)));
+  const left = songs.map((s, i) => ({ s, i, names: singersOf(s).map(k) })).filter((x) => !x.s.played_at);
   while (left.length) {
     let best = 0, bestKey = null;
     left.forEach((x, j) => {
@@ -892,7 +894,7 @@ async function viewParty(partyId) {
   }
 
   const [{ data: party, error: pErr }, hostCheck] = await Promise.all([
-    db.from("parties").select("id, name, spotify_playlist_id, apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle(),
+    db.from("parties").select("id, name, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
     hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
   ]);
   if (pErr || !party) {
@@ -1021,12 +1023,14 @@ async function viewParty(partyId) {
   function appleHealth() {
     const tracks = apple.info?.tracks ?? [];
     const inApple = new Set(tracks);
-    const listIds = songs.map(catId);
-    const waiting = songs.filter((s, i) => !listIds[i] || !inApple.has(listIds[i]));
-    const live = new Set(listIds.filter(Boolean));
+    const todo = songs.filter((s) => !s.played_at);
+    const waiting = todo.filter((s) => !catId(s) || !inApple.has(catId(s)));
+    const live = new Set(songs.map(catId).filter(Boolean));
     const extra = tracks.filter((id) => !live.has(id));
-    const want = turnOrder(songs).map(catId).filter((id) => id && inApple.has(id));
-    const have = tracks.filter((id) => live.has(id));
+    // Order only matters for songs still to sing.
+    const left = new Set(todo.map(catId).filter(Boolean));
+    const want = turnOrder(songs).filter((s) => !s.played_at).map(catId).filter((id) => id && inApple.has(id));
+    const have = tracks.filter((id) => left.has(id));
     const outOfOrder = want.some((id, i) => have[i] !== id);
     return { waiting, extra, outOfOrder, count: tracks.length };
   }
@@ -1078,6 +1082,7 @@ async function viewParty(partyId) {
           waiting.length ? btn(apple.busy ? "Working…" : "Add missing songs", () => syncApple({ force: true, loud: true })) : null,
           btn("Make a fresh playlist", freshApple, outOfOrder || extra.length ? "btn-accent" : "btn-ghost")),
         h("p", { class: "small muted", text: "Songs are added automatically while this page is open." }),
+        nightControl(),
       ];
     }
     // Every Apple Music playlist made for this party that's still in the library.
@@ -1097,6 +1102,30 @@ async function viewParty(partyId) {
       h("div", { class: "row guests-head" }, h("h2", { text: "Apple Music" })),
       ...body);
   }
+  // "Start the night": from now on, songs that play in Apple Music (on any of your
+  // devices) are marked as sung. Anything played before this is ignored.
+  const tracking = () => party.apple_tracking_until && new Date(party.apple_tracking_until) > new Date();
+  function nightControl() {
+    if (tracking()) {
+      const until = new Date(party.apple_tracking_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return h("div", { class: "night on" },
+        h("p", { class: "apple-state ok", text: `Marking songs as sung when they play in Apple Music, until ${until}.` }),
+        h("button", { class: "linkish quiet", type: "button", disabled: apple.busy, onclick: () => setNight(false) }, "Stop"));
+    }
+    return h("div", { class: "night" },
+      h("p", { class: "small muted", text: "When the singing starts, tap this. Songs that then play in Apple Music get marked as sung, with up to a minute's delay." }),
+      h("button", { class: "btn btn-ghost", type: "button", disabled: apple.busy, onclick: () => setNight(true) }, "Start the night"));
+  }
+  async function setNight(on) {
+    apple.busy = true; renderApple();
+    try {
+      const r = await appleCall({ action: "night", party: partyId, hostKey, on });
+      if (r.connected === false) { apple.connected = false; return; }
+      party.apple_tracking_until = r.trackingUntil;
+      toast(on ? "Started. Sung songs will tick off as they play 🎤" : "Stopped marking sung songs");
+    } catch { toast("Couldn't do that. Try again."); } finally { apple.busy = false; renderApple(); }
+  }
+
   async function appleStatus() {
     try {
       const r = await appleCall({ action: "status" });
@@ -1160,6 +1189,7 @@ async function viewParty(partyId) {
           Object.assign(party, data ?? { apple_playlist_id: r.playlist });
         }
         if (r.pulled) { await refresh(); toast(`${r.pulled === 1 ? "1 song" : `${r.pulled} songs`} added from Apple Music`); }
+        else if (r.sung) await refresh();
         if (r.recreated) toast("The Apple Music playlist had been deleted, so a new one was made ✓");
         else if (r.created && loud) toast(`Apple Music playlist made with ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} ✓`);
         else if (loud) toast(r.skipped ? "Already syncing. Try again in a moment." : r.pushed ? `Added ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} to Apple Music ✓` : "Apple Music already has every song ✓");
@@ -1172,7 +1202,7 @@ async function viewParty(partyId) {
     }
   }
   async function freshApple() {
-    if (!confirm("Make a new Apple Music playlist in Taking turns order?\n\nApple doesn't let apps delete playlists, so the old one stays in your library. Delete it in the Music app if you like.")) return;
+    if (!confirm("Make a new Apple Music playlist of the songs still to sing, in Taking turns order?\n\nApple doesn't let apps delete playlists, so the old one stays in your library. Delete it in the Music app if you like.")) return;
     apple.busy = true; apple.note = ""; renderApple();
     try {
       const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: turnOrder(songs).map((s) => s.id) });
@@ -1532,6 +1562,14 @@ async function viewParty(partyId) {
     await refresh();
   }
 
+  async function setSung(song, played) {
+    const { error } = await db.rpc("set_song_played", { p_song_id: song.id, p_played: played });
+    if (error) return toast("Couldn't save that. Try again.");
+    song.played_at = played ? new Date().toISOString() : null;
+    renderList();
+    refresh();
+  }
+
   async function restoreSong(song) {
     const { error } = await db.rpc("set_song_deleted", { p_song_id: song.id, p_deleted: false });
     if (error) return toast("Couldn't bring that back.");
@@ -1567,15 +1605,24 @@ async function viewParty(partyId) {
     for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
     const turns = turnOrder(songs);
 
+    const upNext = turns.filter((s) => !s.played_at);
+    const sung = turns.filter((s) => s.played_at);
     const songRow = (s) => {
-      return h("li", { class: "song" },
-        h("span", { class: "num", text: String((view === "turns" ? turns : songs).indexOf(s) + 1) }),
+      const num = s.played_at ? "✓" : String((view === "turns" ? upNext : songs.filter((x) => !x.played_at)).indexOf(s) + 1);
+      return h("li", { class: `song ${s.played_at ? "sung" : ""}` },
+        h("span", { class: "num", text: num }),
         playCover(s),
         h("div", { class: "track-text" },
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
           h("div", { class: "t-artist" }, s.artist, " · ", nameTag(s.requested_by, false))),
+        h("button", {
+          class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
+          "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
+          "aria-pressed": String(!!s.played_at), title: s.played_at ? "Sung. Tap to undo" : "Mark as sung",
+          onclick: () => setSung(s, !s.played_at),
+        }, "✓"),
         canDelete(s) ? h("button", {
           class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Delete ${s.title}`,
           title: "Delete", onclick: () => removeSong(s),
@@ -1614,7 +1661,12 @@ async function viewParty(partyId) {
 
     $list.replaceChildren(...(!songs.length ? [h("li", { class: "empty muted", text: "No songs yet. Be the first!" })]
       : view === "submitter" ? grouped((s) => [s.requested_by])
-      : (view === "turns" ? turns : songs).map(songRow)));
+      : view === "turns" ? [
+        ...upNext.map(songRow),
+        ...(sung.length ? [h("li", { class: "group-head" }, h("span", { class: "gh-name", text: "Sung" }),
+          h("span", { class: "muted", text: sung.length === 1 ? "1 song" : `${sung.length} songs` })), ...sung.map(songRow)] : []),
+      ]
+      : songs.map(songRow)));
 
     $deleted.hidden = !deleted.length;
     $deleted.open = deletedOpen;
@@ -1645,8 +1697,9 @@ async function viewParty(partyId) {
     const [{ data, error }, { data: g }, { data: pa }] = await Promise.all([
       db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
       db.from("party_guests").select("person_id").eq("party_id", partyId),
-      db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle(),
+      db.from("parties").select("apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
     ]);
+    if (pa) party.apple_tracking_until = pa.apple_tracking_until;
     if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); apple.info = undefined; renderApple(); appleInfo(); }
     else if (isHost) renderApple();
     if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderAddAs(); }
