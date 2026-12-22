@@ -527,9 +527,17 @@ export const IDEAS = [
   ["One Way Ticket (Because I Can)", "LeAnn Rimes", 1996, "country cheese", 1],
 ].map(([title, artist, year, vibes, level]) => ({ title, artist, year, vibes: vibes.split(" "), level }));
 
-const norm = (x) => String(x ?? "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-const firstArtist = (a) => norm(String(a ?? "").split(/\s*(?:,|&| feat\.? | ft\.? | x | and )\s*/i)[0]);
-const baseTitle = (t) => norm(String(t ?? "").replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, ""));
+// Matching compares every idea with every song on the list, so each name is tidied up once and remembered.
+const remember = (fn) => {
+  const seen = new Map();
+  return (x) => {
+    if (!seen.has(x)) seen.set(x, fn(x));
+    return seen.get(x);
+  };
+};
+const norm = remember((x) => String(x ?? "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""));
+const firstArtist = remember((a) => norm(String(a ?? "").split(/\s*(?:,|&| feat\.? | ft\.? | x | and )\s*/i)[0]));
+const baseTitle = remember((t) => norm(String(t ?? "").replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, "")));
 
 // Is this song on the list the same as this idea? (Titles vary: "Remastered", "feat." and so on.)
 export const sameSong = (song, idea) =>

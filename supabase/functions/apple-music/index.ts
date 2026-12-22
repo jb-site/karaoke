@@ -73,6 +73,19 @@ async function userToken(): Promise<string | null> {
   return data?.user_token ?? null;
 }
 
+// A 403 can be about one request (say, a playlist that can't be edited), so check the sign-in
+// itself before deciding it has expired.
+async function signInRejected() {
+  const ut = await userToken();
+  if (!ut) return true;
+  try {
+    await apple("/me/storefront", ut);
+    return false;
+  } catch (e) {
+    return e instanceof AppleError && e.status === 403;
+  }
+}
+
 async function apple(path: string, ut: string | null, method = "GET", body?: unknown) {
   const headers: Record<string, string> = { Authorization: `Bearer ${await developerToken()}` };
   if (ut) headers["Music-User-Token"] = ut;
@@ -208,8 +221,7 @@ const artUrl = (a: Record<string, unknown>) => {
 
 // Pull in songs that are in the Apple playlist but not in the app (added on the iPad).
 async function pullNew(party: string, playlistId: string, ut: string) {
-  const inApple = await playlistCatalogIds(playlistId, ut);
-  const known = await knownCounts(party, playlistId);
+  const [inApple, known] = await Promise.all([playlistCatalogIds(playlistId, ut), knownCounts(party, playlistId)]);
   const seen = new Map<string, number>();
   const extra: string[] = [];
   for (const id of inApple) {
@@ -218,7 +230,6 @@ async function pullNew(party: string, playlistId: string, ut: string) {
     if (n > (known.get(id) ?? 0)) extra.push(id);
   }
   if (!extra.length) return 0;
-  await remember(party, playlistId, extra);
 
   const songs = await activeSongs(party);
   const byTrack = new Map(songs.map((s) => [s.track_id, s]));
@@ -244,6 +255,8 @@ async function pullNew(party: string, playlistId: string, ut: string) {
     });
     if (!error) added++;
   }
+  // Only once they're in the list: if Apple or the database fails above, the next sync tries again.
+  await remember(party, playlistId, extra);
   return added;
 }
 
@@ -314,6 +327,7 @@ Deno.serve(async (req) => {
     "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Max-Age": "86400", // lets browsers skip the permission check on repeat calls
     Vary: "Origin",
   };
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -335,7 +349,7 @@ Deno.serve(async (req) => {
     }
 
     if (typeof partyId !== "string" || !/^[a-z0-9]{1,16}$/.test(partyId)) return json({ error: "Bad party" }, 400);
-    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id, apple_tracking_until, apple_recent_snapshot").eq("id", partyId).maybeSingle();
+    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id, apple_synced_at, apple_tracking_until, apple_recent_snapshot").eq("id", partyId).maybeSingle();
     if (!party) return json({ error: "No such party" }, 404);
 
     if (action === "connect") {
@@ -364,31 +378,30 @@ Deno.serve(async (req) => {
     }
 
     if (action === "info") {
-      const { data: p2 } = await db.from("parties").select("apple_synced_at").eq("id", partyId).maybeSingle();
       const { data: rows } = await db.from("apple_playlist_items").select("playlist_id, created_at")
         .eq("party_id", partyId).order("created_at");
       const ids = [...new Set([...(rows ?? []).map((r) => r.playlist_id), party.apple_playlist_id].filter(Boolean))] as string[];
       const made = new Map<string, string>();
       for (const r of rows ?? []) if (!made.has(r.playlist_id)) made.set(r.playlist_id, r.created_at);
-      const playlists = [];
-      for (const id of ids) {
+      const found = await Promise.all(ids.map(async (id) => {
         let pl;
         try {
           pl = (await apple(`/me/library/playlists/${id}`, ut))?.data?.[0];
         } catch (e) {
           if (!(e instanceof AppleError && e.status === 404)) throw e;
         }
-        if (!pl) continue; // deleted in the Music app
+        if (!pl) return null; // deleted in the Music app
         const current = id === party.apple_playlist_id;
         const tracks = await playlistCatalogIds(id, ut);
-        playlists.push({ id, name: pl.attributes?.name ?? null, current, made: made.get(id) ?? null, count: tracks.length, ...(current ? { tracks } : {}) });
-      }
+        return { id, name: pl.attributes?.name ?? null, current, made: made.get(id) ?? null, count: tracks.length, ...(current ? { tracks } : {}) };
+      }));
+      const playlists = found.filter((p) => p !== null);
       if (party.apple_playlist_id && !playlists.some((p) => p.current)) {
         // The synced one was deleted in the Music app: forget it, so the site offers a new one.
         await db.from("parties").update({ apple_playlist_id: null, apple_playlist_url: null }).eq("id", partyId);
         return json({ connected: true, playlists, gone: true });
       }
-      return json({ connected: true, syncedAt: p2?.apple_synced_at ?? null, playlists });
+      return json({ connected: true, syncedAt: party.apple_synced_at ?? null, playlists });
     }
 
     if (action === "sync" || action === "fresh") {
@@ -438,8 +451,11 @@ Deno.serve(async (req) => {
     if (lockedParty) await db.from("parties").update({ apple_sync_lock: null }).eq("id", lockedParty);
     if ((e as Error).message === "not-configured") return json({ error: "not-configured" }, 503);
     if (e instanceof AppleError && (e.status === 401 || e.status === 403)) {
-      // Most likely the Music User Token expired or was revoked: ask the host to reconnect.
-      if (action !== "connect" && e.status === 403) await db.from("apple_auth").delete().eq("id", 1);
+      if (action !== "connect" && e.status === 403) {
+        if (!(await signInRejected())) return json({ error: e.message }, 502);
+        // The Music User Token expired or was revoked: ask the host to reconnect.
+        await db.from("apple_auth").delete().eq("id", 1);
+      }
       return json({ connected: false, expired: true, error: e.message }, 200);
     }
     return json({ error: String((e as Error).message ?? e) }, 500);

@@ -415,3 +415,93 @@ $$;
 
 revoke all on function public.purge_song(bigint, text, text) from public;
 grant execute on function public.purge_song(bigint, text, text) to anon, authenticated;
+
+-- ===== 013: Apple Music sync (also in migrations/013_apple_music_sync.sql) =====
+-- Apple Music sync: each party can have a library playlist in the owner's Apple Music.
+-- The apple-music edge function (service role) does all the writing; the site only reads
+-- the playlist id. Apple's API can add tracks to a playlist but not remove or reorder them.
+
+alter table public.parties add column if not exists apple_playlist_id text;
+alter table public.parties add column if not exists apple_playlist_url text;
+alter table public.parties add column if not exists apple_synced_at timestamptz;
+alter table public.parties add column if not exists apple_sync_lock timestamptz;
+grant select (apple_playlist_id, apple_playlist_url, apple_synced_at) on public.parties to anon, authenticated;
+
+-- The owner's Music User Token. Never readable from the site.
+create table if not exists public.apple_auth (
+  id int primary key default 1 check (id = 1),
+  user_token text not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.apple_auth enable row level security;
+revoke all on public.apple_auth from anon, authenticated;
+
+-- Every track we know is in a party's Apple playlist (one row per copy).
+-- Used to spot songs added on the iPad, and to avoid adding a song twice.
+create table if not exists public.apple_playlist_items (
+  id bigint generated always as identity primary key,
+  party_id text not null references public.parties(id) on delete cascade,
+  playlist_id text not null,
+  catalog_id text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists apple_items_party_idx on public.apple_playlist_items (party_id, playlist_id);
+alter table public.apple_playlist_items enable row level security;
+revoke all on public.apple_playlist_items from anon, authenticated;
+
+-- Take the sync lock for a party, so two syncs never run at once.
+-- Returns false if another sync is running, or one finished less than p_gap seconds ago.
+create or replace function public.apple_take_lock(p_party text, p_gap int)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+declare ok boolean;
+begin
+  update parties set apple_sync_lock = now()
+   where id = p_party
+     and (apple_sync_lock is null or apple_sync_lock < now() - interval '60 seconds')
+     and (apple_synced_at is null or apple_synced_at < now() - make_interval(secs => p_gap))
+  returning true into ok;
+  return coalesce(ok, false);
+end $$;
+revoke all on function public.apple_take_lock(text, int) from public, anon, authenticated;
+grant all on public.apple_auth, public.apple_playlist_items to service_role;
+grant execute on function public.apple_take_lock(text, int) to service_role;
+grant select, insert, update on public.songs, public.parties to service_role;
+
+-- ===== 014: sung songs (also in migrations/014_sung_songs.sql) =====
+-- Sung songs: marked from Apple Music's recently played list during the night, or by hand.
+alter table public.songs add column if not exists played_at timestamptz;
+
+-- Tracking runs from "Start the night" for 12 hours. The snapshot is the account's
+-- recently played list at the last check, so plays from before the party are ignored.
+alter table public.parties add column if not exists apple_tracking_until timestamptz;
+alter table public.parties add column if not exists apple_recent_snapshot text[];
+grant select (apple_tracking_until) on public.parties to anon, authenticated;
+
+-- Anyone at the party can tick or untick a song as sung.
+create or replace function public.set_song_played(p_song_id bigint, p_played boolean)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update songs set played_at = case when p_played then coalesce(played_at, now()) end where id = p_song_id;
+  if not found then raise exception 'no such song'; end if;
+end $$;
+revoke all on function public.set_song_played(bigint, boolean) from public;
+grant execute on function public.set_song_played(bigint, boolean) to anon, authenticated;
+
+-- ===== 015: who added Apple Music songs (also in migrations/015_apple_added_songs.sql) =====
+-- Songs added straight to the Apple Music playlist (Apple TV, iPad) come in as "Apple Music".
+-- Anyone can then say who really added one; that person becomes its singer too.
+update public.songs set requested_by = 'Apple Music' where requested_by = 'iPad';
+create or replace function public.set_song_adder(p_song_id bigint, p_name text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare n text := left(trim(coalesce(p_name, '')), 40);
+begin
+  if n = '' then raise exception 'name needed'; end if;
+  update songs set requested_by = n, singers = '{}'
+   where id = p_song_id and requested_by = 'Apple Music';
+  if not found then raise exception 'not allowed'; end if;
+end $$;
+revoke all on function public.set_song_adder(bigint, text) from public;
+grant execute on function public.set_song_adder(bigint, text) to anon, authenticated;

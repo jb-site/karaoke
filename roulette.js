@@ -123,6 +123,7 @@ function makeCoverFlow(h, cover) {
 
 export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf, avatarOf }) {
   if (!songs.length) return toast("Add some songs first");
+  if (!people.length) return toast("Add some singers first");
   const isTheirs = (song, person) => {
     const p = person.toLowerCase();
     return song.requested_by.trim().toLowerCase() === p

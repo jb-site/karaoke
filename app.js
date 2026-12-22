@@ -476,6 +476,7 @@ let onPeopleChange = () => {};
 
 // First thing on the site: say who you are.
 async function viewWhoAreYou() {
+  const seq = routeSeq;
   onPeopleChange = () => {};
   document.body.classList.add("landing");
   // Opened from a party link? Show that party's guest list first.
@@ -483,6 +484,7 @@ async function viewWhoAreYou() {
   let invited = new Set();
   if (pid && /^[a-f0-9]{8}$/.test(pid)) {
     const { data } = await db.from("party_guests").select("person_id").eq("party_id", pid);
+    if (seq !== routeSeq) return;
     invited = new Set((data ?? []).map((g) => g.person_id));
   }
   document.title = "Who are you? · Karaoke Night";
@@ -886,6 +888,7 @@ async function renderPartyList($box, $archBox) {
 }
 
 async function viewParty(partyId) {
+  const seq = routeSeq;
   // Who's the host? The key can come in the link (#host=…) or be remembered on this device.
   const hashKey = new URLSearchParams(location.hash.slice(1)).get("host");
   if (hashKey) store.set(`host:${partyId}`, hashKey);
@@ -900,6 +903,7 @@ async function viewParty(partyId) {
     db.from("parties").select("id, name, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
     hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
   ]);
+  if (seq !== routeSeq) return; // switched user while this was loading
   if (pErr || !party) {
     $app.replaceChildren(h("section", { class: "card narrow" },
       h("h1", { text: "Party not found" }),
@@ -966,32 +970,35 @@ async function viewParty(partyId) {
     const { error } = await db.rpc("set_guest", { p_party: partyId, p_person: person.id, p_here: here });
     if (error) { toast("That didn't work. Try again."); return false; }
     if (here) guestIds.add(person.id); else guestIds.delete(person.id);
+    guestsSeen = null; // drawn ahead of the database, so redraw on the next load
     renderGuests(); renderJoin(); renderAddAs(); renderList();
     return true;
   }
   const $guests = h("section", { class: "card guests-card", hidden: true });
   let editingGuests = false;
+  // One input for the whole visit, so a live update doesn't wipe a half-typed name.
+  const $guestIn = h("input", { class: "field field-sm", placeholder: "Add a guest by name", maxlength: "40",
+    list: "guest-options", autocomplete: "off", enterkeyhint: "done", "aria-label": "Add a guest by name",
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addGuest(); } } });
+  async function addGuest() {
+    const n = $guestIn.value.replace(/\s+/g, " ").trim();
+    if (!n) return;
+    if (isAnyone(n)) return toast("Pick a real name");
+    let p = personByName(n);
+    if (!p) { try { p = await registerPerson(n); } catch { return toast("Couldn't add them. Try again."); } }
+    if (guestIds.has(p.id)) return toast(`${p.name} is already here`);
+    if (await setGuest(p, true)) { $guestIn.value = ""; toast(`Added ${p.name}`); }
+  }
   function renderGuests() {
+    const typing = document.activeElement === $guestIn;
     const list = guests().sort((a, b) => a.name.localeCompare(b.name));
     const addable = people.filter((p) => !guestIds.has(p.id) && (isOwner() || !isTestName(p.name)))
       .sort((a, b) => a.name.localeCompare(b.name));
     // Hosts add guests by name: pick someone from the list, or type a new name to create them.
     let $add = null;
     if (canManageGuests()) {
-      const $in = h("input", { class: "field field-sm", placeholder: "Add a guest by name", maxlength: "40",
-        list: "guest-options", autocomplete: "off", enterkeyhint: "done", "aria-label": "Add a guest by name" });
-      const go = async () => {
-        const n = $in.value.replace(/\s+/g, " ").trim();
-        if (!n) return;
-        if (isAnyone(n)) return toast("Pick a real name");
-        let p = personByName(n);
-        if (!p) { try { p = await registerPerson(n); } catch { return toast("Couldn't add them. Try again."); } }
-        if (guestIds.has(p.id)) return toast(`${p.name} is already here`);
-        if (await setGuest(p, true)) toast(`Added ${p.name}`);
-      };
-      $in.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
-      $add = h("div", { class: "row guest-add" }, $in,
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: go }, "Add"),
+      $add = h("div", { class: "row guest-add" }, $guestIn,
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: addGuest }, "Add"),
         h("datalist", { id: "guest-options" }, addable.map((p) => h("option", { value: p.name }))));
     }
     $guestsBtn.textContent = `Singers (${list.length})`;
@@ -1011,6 +1018,7 @@ async function viewParty(partyId) {
       h("div", { class: "row wrap guest-actions" },
         me && !amGuest() ? h("button", { class: "btn btn-accent btn-sm", type: "button", onclick: () => setGuest(me, true) }, "Join this party") : null,
         editingGuests ? $add : null));
+    if (typing && $guestIn.isConnected) $guestIn.focus();
   }
 
   let $syncBtn = null;
@@ -1142,6 +1150,7 @@ async function viewParty(partyId) {
   // Ask Apple whether the playlist is still there, and what's in it.
   async function appleInfo() {
     if (!isHost || !apple.connected || apple.connected === "not-configured") return;
+    appleCheckedAt = Date.now();
     try {
       const r = await appleCall({ action: "info", party: partyId });
       if (r.connected === false) { apple.connected = false; return; }
@@ -1176,6 +1185,11 @@ async function viewParty(partyId) {
     }
   }
   let appleSyncing = false;
+  let appleCheckedAt = 0;
+  // Reading the playlist back is the slowest call, so after a quiet sync only do it when there's
+  // a reason: the panel is open, songs look missing, or the last look was 5 minutes ago.
+  const appleNeedsLook = () => openPanel === "apple" || !apple.info
+    || Date.now() - appleCheckedAt > 5 * 60000 || appleHealth().waiting.length > 0;
   // Push new songs to Apple Music and pull in songs added there. Quiet unless loud.
   async function syncApple({ force = false, loud = false } = {}) {
     if (appleSyncing || (!party.apple_playlist_id && !loud)) return;
@@ -1196,7 +1210,7 @@ async function viewParty(partyId) {
         if (r.recreated) toast("The Apple Music playlist had been deleted, so a new one was made ✓");
         else if (r.created && loud) toast(`Apple Music playlist made with ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} ✓`);
         else if (loud) toast(r.skipped ? "Already syncing. Try again in a moment." : r.pushed ? `Added ${r.pushed === 1 ? "1 song" : `${r.pushed} songs`} to Apple Music ✓` : "Apple Music already has every song ✓");
-        if (isHost && (loud || r.pushed || r.pulled || !openPanel || openPanel === "apple")) await appleInfo();
+        if (isHost && (loud || r.pushed || r.pulled || r.recreated || appleNeedsLook())) await appleInfo();
       }
     } catch {
       if (loud) toast("Couldn't reach Apple Music. Try again.");
@@ -1587,6 +1601,7 @@ async function viewParty(partyId) {
     const { error } = await db.rpc("set_song_played", { p_song_id: song.id, p_played: played });
     if (error) return toast("Couldn't save that. Try again.");
     song.played_at = played ? new Date().toISOString() : null;
+    songsSeen = null; // drawn ahead of the database, so redraw on the next load
     renderList();
     refresh();
   }
@@ -1715,7 +1730,19 @@ async function viewParty(partyId) {
     renderResults();
   }
 
-  async function refresh() {
+  // Several updates often land together (your own add, its live update, the guest list).
+  // Load once at a time, plus once more if something changed meanwhile, so an old answer
+  // can never replace a newer one.
+  let loading = null;
+  let nextLoad = null;
+  function refresh() {
+    if (!loading) return (loading = load().finally(() => (loading = null)));
+    return (nextLoad ??= loading.catch(() => {}).then(() => { nextLoad = null; return refresh(); }));
+  }
+  // What was last drawn, so an update that changes nothing leaves the page (and open menus) alone.
+  let songsSeen = null;
+  let guestsSeen = null;
+  async function load() {
     const [{ data, error }, { data: g }, { data: pa }] = await Promise.all([
       db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
       db.from("party_guests").select("person_id").eq("party_id", partyId),
@@ -1724,8 +1751,14 @@ async function viewParty(partyId) {
     if (pa) party.apple_tracking_until = pa.apple_tracking_until;
     if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); apple.info = undefined; renderApple(); appleInfo(); }
     else if (isHost) renderApple();
-    if (g) { guestIds = new Set(g.map((x) => x.person_id)); renderGuests(); renderJoin(); renderAddAs(); }
-    if (!error) {
+    if (g) {
+      guestIds = new Set(g.map((x) => x.person_id));
+      const seen = [...guestIds].sort((a, b) => a - b).join();
+      if (seen !== guestsSeen) { guestsSeen = seen; renderGuests(); renderJoin(); renderAddAs(); }
+    }
+    const seen = error ? songsSeen : JSON.stringify(data);
+    if (seen !== songsSeen) {
+      songsSeen = seen;
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
       renderList();
@@ -1753,8 +1786,9 @@ async function viewParty(partyId) {
     }
   }
 
-  onPeopleChange = () => { renderGuests(); renderList(); refresh(); };
+  onPeopleChange = () => { renderGuests(); renderJoin(); renderAddAs(); renderList(); refresh(); };
   await refresh();
+  if (seq !== routeSeq) return;
 
   // Apple Music: hosts see the connect/sync panel. Whoever has the page open keeps the
   // playlist in step (the server runs at most one sync per party every 15 seconds).
@@ -1765,13 +1799,17 @@ async function viewParty(partyId) {
 
   // Live updates from everyone else.
   const channel = db.channel(`party-${partyId}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "party_guests" }, refresh)
+    .on("postgres_changes", { event: "*", schema: "public", table: "party_guests" }, (p) => {
+      // Other parties' guest lists arrive here too: ignore them.
+      if ((p.new?.party_id ?? p.old?.party_id ?? partyId) === partyId) refresh();
+    })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
-      if (songs.some((s) => s.id === p.old?.id)) refresh();
+      if ([...songs, ...deleted].some((s) => s.id === p.old?.id)) refresh();
     })
-    .subscribe();
+    // Joined, or rejoined after the connection dropped: catch up on anything missed.
+    .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
   // Catch up when a phone wakes back up.
   const onVisible = () => { if (!document.hidden) refresh(); };
   document.addEventListener("visibilitychange", onVisible);
@@ -1827,7 +1865,9 @@ async function main() {
   return route();
 }
 
+let routeSeq = 0; // goes up on every change of view, so a slow one can tell it's been left
 function route() {
+  routeSeq++;
   leaveView();
   leaveView = () => {};
   document.body.classList.remove("landing");
