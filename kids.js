@@ -132,7 +132,7 @@ const IDEA_COUNT = 8;
 export function kidsViews(ctx) {
   const { h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
     searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName,
-    isAnyone, openRoulette, appleCall } = ctx;
+    isAnyone, openRoulette, appleCall, sideSwitch } = ctx;
 
   const RAINBOW = ["#ff4fd8", "#ffd24a", "#3dff9a", "#00e5ff", "#ff7a1a", "#b26bff"];
   const sign = () => h("div", { class: "kids-sign" },
@@ -181,7 +181,7 @@ export function kidsViews(ctx) {
       catch { toast("That didn't work. Try again."); }
       btn.disabled = false;
     } }, input, btn);
-    $app.replaceChildren(h("div", { class: "kids-page" }, sign(),
+    $app.replaceChildren(h("div", { class: "kids-page" }, sign(), partyId ? null : sideSwitch(true),
       h("section", { class: "card neon-card" },
         h("h2", { class: "big", text: "Who are you?" }),
         kids.length ? h("div", { class: "people-grid" }, kids.map((p) => h("button", {
@@ -189,7 +189,7 @@ export function kidsViews(ctx) {
         }, avatar(p, "xl"), h("span", { class: "person-name", text: p.name })))) : null,
         kids.length ? h("p", { class: "label", text: "Not here? Type your name" }) : null,
         form),
-      grownUps(partyId ? `./?p=${partyId}&view=full` : "./")));
+      partyId ? grownUps(`./?p=${partyId}&view=full`) : null));
   }
 
   // ---------- the kids' front page: pick a party, or make one ----------
@@ -218,7 +218,7 @@ export function kidsViews(ctx) {
       store.set(`host:${data[0].id}`, data[0].host_key);
       location.assign(`./?p=${data[0].id}&view=kids`);
     } }, input, btn);
-    $app.replaceChildren(h("div", { class: "kids-page" }, sign(),
+    $app.replaceChildren(h("div", { class: "kids-page" }, sign(), sideSwitch(true),
       parties.length ? h("section", { class: "card neon-card" },
         h("h2", { class: "big", text: "Pick a party" }),
         h("div", { class: "kids-parties" }, parties.map((p) => {
@@ -228,8 +228,7 @@ export function kidsViews(ctx) {
             h("span", {}, h("strong", { text: p.name }), h("small", { text: mine.length === 1 ? "1 song" : `${mine.length} songs` })));
         }))) : null,
       h("section", { class: `card ${parties.length ? "" : "neon-card"}` },
-        h("h2", { class: "big", text: "Make a new party" }), form),
-      grownUps("./")));
+        h("h2", { class: "big", text: "Make a new party" }), form)));
   }
 
   // ---------- a party: pick a song, or see the list ----------
