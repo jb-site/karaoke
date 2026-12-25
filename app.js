@@ -787,11 +787,11 @@ const neonHero = () => h("section", { class: "neon-hero" },
 function viewChoice() {
   document.body.classList.add("landing");
   document.title = "Karaoke Night";
-  const side = (href, icon, label, note, cls) => h("a", { class: `side-tile ${cls}`, href },
-    h("span", { class: "side-icon", "aria-hidden": "true", text: icon }), h("strong", { text: label }), h("small", { text: note }));
+  const side = (href, icon, label, cls) => h("a", { class: `side-tile ${cls}`, href },
+    h("span", { class: "side-icon", "aria-hidden": "true", text: icon }), h("strong", { text: label }));
   $app.replaceChildren(neonHero(), h("nav", { class: "narrow side-tiles", "aria-label": "Adults or kids" },
-    side("./?adults", "🎤", "Adults", "All songs", "adults"),
-    side("./?kids", "🧸", "Kids", "No explicit songs", "kids")));
+    side("./?adults", "🎤", "Adults", "adults"),
+    side("./?kids", "😎", "Kids", "kids")));
 }
 
 // On both front pages, to swap sides.
@@ -806,7 +806,7 @@ function viewLanding() {
   const input = h("input", { class: "field", placeholder: "Party name, e.g. Christmas karaoke", "aria-label": "Party name", maxlength: "80", required: true });
   const kidsBox = h("input", { type: "checkbox" });
   const kidsRow = h("label", { class: "kids-check" }, kidsBox,
-    h("span", {}, "Kids' party", h("small", { text: "Hides explicit songs, with simpler screens" })));
+    h("span", {}, "Kids' party", h("small", { text: "Their own look, songs and ideas" })));
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
   const form = h("form", {
     class: "stack",
@@ -996,7 +996,7 @@ async function viewParty(partyId) {
     h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
       $count,
-      party.kids ? h("p", { class: "muted" }, "Kids' party: explicit songs are hidden. ",
+      party.kids ? h("p", { class: "muted" }, "Kids' party. ",
         h("a", { class: "linkish", href: `./?p=${partyId}&view=kids`, text: "See the kids' screen" })) : null),
     h("div", { class: "row wrap pt-actions" },
       $guestsBtn,

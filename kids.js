@@ -2,50 +2,59 @@
 // The songs here were chosen for their words, not just Apple's explicit label.
 
 export const KIDS_VIBES = [
-  ["films", "Disney & films", "#00e5ff", "🏰"],
-  ["pop", "Pop hits", "#ff4fd8", "🌟"],
-  ["party", "Party time", "#3dff9a", "🕺"],
-  ["silly", "Silly songs", "#ffd24a", "🤪"],
-  ["classic", "Grown-up classics", "#ff7a1a", "🎸"],
-  ["little", "Little ones", "#7ad7ff", "🧸"],
+  ["pop", "Pop hits", "#ff4fd8", "🔥"],
+  ["kpop", "K-pop", "#b26bff", "💜"],
+  ["films", "Movie songs", "#00e5ff", "🍿"],
+  ["show", "Showstoppers", "#ffd24a", "⚡"],
+  ["party", "Dance floor", "#3dff9a", "💃"],
+  ["silly", "Just for laughs", "#ff7a1a", "😂"],
+  ["classic", "Throwbacks", "#7ad7ff", "📼"],
   ["xmas", "Christmas", "#ff3b3b", "🎄"],
 ];
 
 export const KIDS_IDEAS = [
-  // Disney & films
-  ["Let It Go", "Idina Menzel", "films"],
+  // Movie songs
+  ["Let It Go", "Idina Menzel", "films show"],
   ["Do You Want to Build a Snowman?", "Kristen Bell", "films"],
   ["For the First Time in Forever", "Kristen Bell", "films"],
-  ["Into the Unknown", "Idina Menzel", "films"],
-  ["How Far I'll Go", "Auli'i Cravalho", "films"],
+  ["Into the Unknown", "Idina Menzel", "films show"],
+  ["How Far I'll Go", "Auli'i Cravalho", "films show"],
   ["You're Welcome", "Dwayne Johnson", "films silly"],
   ["We Don't Talk About Bruno", "Carolina Gaitán", "films"],
   ["Surface Pressure", "Jessica Darrow", "films"],
-  ["Golden", "HUNTR/X", "films pop"],
-  ["Soda Pop", "Saja Boys", "films party"],
+  ["Golden", "HUNTR/X", "kpop films show"],
+  ["Soda Pop", "Saja Boys", "kpop films"],
   ["Hakuna Matata", "Nathan Lane", "films silly"],
   ["Circle of Life", "Carmen Twillie", "films"],
   ["I Just Can't Wait to Be King", "Jason Weaver", "films"],
   ["Under the Sea", "Samuel E. Wright", "films party"],
   ["Part of Your World", "Jodi Benson", "films"],
-  ["You've Got a Friend in Me", "Randy Newman", "films little"],
-  ["The Bare Necessities", "Phil Harris", "films little"],
+  ["You've Got a Friend in Me", "Randy Newman", "films"],
+  ["The Bare Necessities", "Phil Harris", "films"],
   ["Be Our Guest", "Jerry Orbach", "films"],
   ["I'll Make a Man Out of You", "Donny Osmond", "films"],
   ["Try Everything", "Shakira", "films pop"],
   ["Everything Is Awesome", "Tegan and Sara", "films silly party"],
-  ["A Million Dreams", "Ziv Zaifman", "films"],
-  ["This Is Me", "Keala Settle", "films"],
+  ["A Million Dreams", "Ziv Zaifman", "films show"],
+  ["This Is Me", "Keala Settle", "films show"],
   ["Pure Imagination", "Gene Wilder", "films"],
   ["Supercalifragilisticexpialidocious", "Julie Andrews", "films silly"],
   ["Popular", "Ariana Grande", "films"],
-  ["Defying Gravity", "Cynthia Erivo", "films"],
+  ["Defying Gravity", "Cynthia Erivo", "films show"],
   // Pop hits
+  ["BIRDS OF A FEATHER", "Billie Eilish", "pop"],
+  ["Ordinary", "Alex Warren", "pop"],
+  ["As It Was", "Harry Styles", "pop"],
+  ["Azizam", "Ed Sheeran", "pop party"],
+  ["Dance The Night", "Dua Lipa", "pop party films"],
+  ["22", "Taylor Swift", "pop party"],
+  ["Believer", "Imagine Dragons", "pop"],
+  ["Counting Stars", "OneRepublic", "pop"],
   ["Shake It Off", "Taylor Swift", "pop party"],
   ["Love Story", "Taylor Swift", "pop"],
   ["You Belong with Me", "Taylor Swift", "pop"],
-  ["Firework", "Katy Perry", "pop"],
-  ["Roar", "Katy Perry", "pop"],
+  ["Firework", "Katy Perry", "pop show"],
+  ["Roar", "Katy Perry", "pop show"],
   ["Happy", "Pharrell Williams", "pop party"],
   ["Can't Stop the Feeling!", "Justin Timberlake", "pop films party"],
   ["What Makes You Beautiful", "One Direction", "pop"],
@@ -56,16 +65,29 @@ export const KIDS_IDEAS = [
   ["Dance Monkey", "Tones and I", "pop"],
   ["Brave", "Sara Bareilles", "pop"],
   ["Hall of Fame", "The Script", "pop"],
-  ["Fight Song", "Rachel Platten", "pop"],
-  ["Dynamite", "BTS", "pop party"],
+  ["Fight Song", "Rachel Platten", "pop show"],
+  ["Dynamite", "BTS", "kpop pop party"],
   ["Stargazing", "Myles Smith", "pop"],
   ["Reach", "S Club", "pop party"],
   ["Stop", "Spice Girls", "pop party"],
-  // Party time
+  // K-pop
+  ["How It's Done", "HUNTR/X", "kpop films"],
+  ["What It Sounds Like", "HUNTR/X", "kpop films show"],
+  ["Your Idol", "Saja Boys", "kpop films"],
+  ["Cupid", "FIFTY FIFTY", "kpop pop"],
+  ["Super Shy", "NewJeans", "kpop pop"],
+  // Big voices
+  ["Never Enough", "Loren Allred", "show films"],
+  ["Rise Up", "Andra Day", "show"],
+  ["Unstoppable", "Sia", "show pop"],
+  ["Titanium", "David Guetta", "show party"],
+  ["Beautiful Things", "Benson Boone", "show pop"],
+  ["Someone You Loved", "Lewis Capaldi", "show pop"],
+  // Dance floor
   ["Y.M.C.A.", "Village People", "party classic"],
   ["Cha Cha Slide", "Mr. C The Slide Man", "party"],
   ["Waka Waka (This Time for Africa)", "Shakira", "party"],
-  ["Gangnam Style", "PSY", "party silly"],
+  ["Gangnam Style", "PSY", "kpop party silly"],
   ["Dancing Queen", "ABBA", "party classic"],
   ["Walking on Sunshine", "Katrina and the Waves", "party"],
   ["The Loco-Motion", "Kylie Minogue", "party"],
@@ -74,49 +96,38 @@ export const KIDS_IDEAS = [
   ["Celebration", "Kool & The Gang", "party"],
   ["Footloose", "Kenny Loggins", "party films"],
   ["Ghostbusters", "Ray Parker Jr.", "party films silly"],
-  // Silly songs
+  // Just for laughs
   ["The Fox (What Does the Fox Say?)", "Ylvis", "silly"],
-  ["Baby Shark", "Pinkfong", "silly little"],
   ["Peaches", "Jack Black", "silly films"],
   ["Steve's Lava Chicken", "Jack Black", "silly films"],
   ["The Lion Sleeps Tonight", "Tight Fit", "silly"],
   ["Agadoo", "Black Lace", "silly party"],
   ["Superman", "Black Lace", "silly party"],
-  ["Can We Fix It? Yes We Can!", "Bob the Builder", "silly little"],
   ["Monster Mash", "Bobby \"Boris\" Pickett", "silly"],
   ["Yellow Submarine", "The Beatles", "silly classic"],
   ["Octopus's Garden", "The Beatles", "silly classic"],
   ["Eat It", "\"Weird Al\" Yankovic", "silly"],
-  ["I'm a Gummy Bear (The Gummy Bear Song)", "Gummy Bear", "silly little"],
-  // Grown-up classics
+  // Throwbacks
   ["We Will Rock You", "Queen", "classic"],
   ["Sweet Caroline", "Neil Diamond", "classic party"],
   ["I'm a Believer", "Smash Mouth", "classic films"],
   ["All Star", "Smash Mouth", "classic films"],
   ["Mr. Blue Sky", "Electric Light Orchestra", "classic"],
   ["Here Comes the Sun", "The Beatles", "classic"],
-  ["Three Little Birds", "Bob Marley & The Wailers", "classic little"],
+  ["Three Little Birds", "Bob Marley & The Wailers", "classic"],
   ["Lean on Me", "Bill Withers", "classic"],
   ["Eye of the Tiger", "Survivor", "classic"],
   ["Stand by Me", "Ben E. King", "classic"],
   ["Daydream Believer", "The Monkees", "classic"],
   ["Viva la Vida", "Coldplay", "classic"],
   ["Crocodile Rock", "Elton John", "classic silly"],
-  // Little ones
-  ["Twinkle Twinkle Little Star", "Super Simple Songs", "little"],
-  ["Wheels on the Bus", "CoComelon", "little"],
-  ["Old MacDonald", "CoComelon", "little"],
-  ["If You're Happy and You Know It", "Super Simple Songs", "little"],
-  ["Row Row Row Your Boat", "Super Simple Songs", "little"],
-  ["Five Little Ducks", "Super Simple Songs", "little"],
-  ["Head Shoulders Knees & Toes", "Super Simple Songs", "little"],
   // Christmas
   ["All I Want for Christmas Is You", "Mariah Carey", "xmas"],
   ["Last Christmas", "Wham!", "xmas"],
   ["Jingle Bell Rock", "Bobby Helms", "xmas"],
   ["Rockin' Around the Christmas Tree", "Brenda Lee", "xmas"],
-  ["Rudolph the Red-Nosed Reindeer", "Gene Autry", "xmas little"],
-  ["Frosty the Snowman", "Gene Autry", "xmas little"],
+  ["Rudolph the Red-Nosed Reindeer", "Gene Autry", "xmas"],
+  ["Frosty the Snowman", "Gene Autry", "xmas"],
   ["Merry Xmas Everybody", "Slade", "xmas"],
   ["I Wish It Could Be Christmas Everyday", "Wizzard", "xmas"],
   ["Santa Claus Is Coming to Town", "Jackson 5", "xmas"],
@@ -333,7 +344,7 @@ export function kidsViews(ctx) {
       let failed;
       // A song that was taken off the list can be put back, unless the explicit filter took it off.
       if (binned) {
-        if (sameName(binned.deleted_by ?? "", "Explicit filter")) { renderPicks(); return toast("That one's not for kids' parties"); }
+        if (sameName(binned.deleted_by ?? "", "Explicit filter")) { renderPicks(); return toast("That one can't go on. Pick another!"); }
         failed = (await db.rpc("set_song_deleted", { p_song_id: binned.id, p_deleted: false })).error;
       } else failed = await saveSong(partyId, track, ctx.me()?.name ?? me.name);
       if (failed && failed.code !== "23505") { renderPicks(); return toast("That didn't work. Try again."); }
@@ -375,7 +386,7 @@ export function kidsViews(ctx) {
         h("div", { class: "track-text" }, h("div", { class: "t-title", text: s.title }), whoSings(s)),
         s.played_at ? h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => sung(s, false) }, "Sing again")
           : isMine(s) ? h("button", { class: `btn btn-sm ${armed === s.id ? "kids-sure" : "btn-ghost"}`, type: "button",
-            "aria-label": `Take ${s.title} off the list`, onclick: () => takeOff(s) }, armed === s.id ? "Sure?" : "Take off") : null);
+            "aria-label": `Take ${s.title} off the list`, onclick: () => takeOff(s) }, armed === s.id ? "Sure?" : "Remove") : null);
       const [first, ...rest] = next;
       $list.replaceChildren(...(!order.length ? [h("p", { class: "kids-note", text: "No songs yet. Pick the first one!" })] : [
         first ? h("div", { class: "kids-next" },
@@ -388,7 +399,7 @@ export function kidsViews(ctx) {
             next.length > 1 ? h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette(next,
               ctx.people().filter((p) => guestIds.has(p.id) && !isTestName(p.name)).map((p) => p.name).sort((a, b) => a.localeCompare(b))) }, "🎲 Surprise us") : null,
             isMine(first) ? h("button", { class: `btn ${armed === first.id ? "kids-sure" : "btn-ghost"}`, type: "button", onclick: () => takeOff(first) },
-              armed === first.id ? "Sure?" : "Take off") : null))
+              armed === first.id ? "Sure?" : "Remove") : null))
           : h("p", { class: "kids-note", text: "You've sung them all! Pick some more." }),
         rest.length ? h("ol", { class: "kids-list" }, rest.map(row)) : null,
         done.length ? h("h2", { class: "kids-sung-head", text: "Sung" }) : null,
