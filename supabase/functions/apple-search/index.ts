@@ -47,14 +47,19 @@ async function developerToken(): Promise<string> {
 
 // ---------- the two searches: same songs, same ids, same shape ----------
 
-async function viaItunes(country: string, q: string | null, id: string | null) {
+// clean = for a kids' party: leave out songs Apple marks as explicit, and the "clean" versions
+// of explicit songs too. Those only mute the swearing; the song is still about the same thing.
+const LIMIT = 10;
+
+async function viaItunes(country: string, q: string | null, id: string | null, clean: boolean) {
   const url = new URL(`https://itunes.apple.com/${id ? "lookup" : "search"}`);
   if (id) url.searchParams.set("id", id);
   else {
     url.searchParams.set("term", q!);
     url.searchParams.set("media", "music");
     url.searchParams.set("entity", "song");
-    url.searchParams.set("limit", "10");
+    // Ask for spares, so dropping explicit ones still leaves a full list.
+    url.searchParams.set("limit", String(clean ? 50 : LIMIT));
   }
   url.searchParams.set("country", country);
   const res = await fetch(url);
@@ -69,13 +74,14 @@ async function viaItunes(country: string, q: string | null, id: string | null) {
     year: (t.releaseDate ?? "").slice(0, 4) || null,
     image: t.artworkUrl100 ? String(t.artworkUrl100).replace("100x100bb", "300x300bb") : null,
     preview: t.previewUrl ?? null, // 30-second clip from Apple, free
+    explicit: t.trackExplicitness === "explicit" || t.trackExplicitness === "cleaned",
   }));
 }
 
-async function viaAppleMusic(country: string, q: string | null, id: string | null) {
+async function viaAppleMusic(country: string, q: string | null, id: string | null, clean: boolean) {
   const base = `https://api.music.apple.com/v1/catalog/${country.toLowerCase()}`;
   const res = await fetch(
-    id ? `${base}/songs/${id}` : `${base}/search?types=songs&limit=10&term=${encodeURIComponent(q!)}`,
+    id ? `${base}/songs/${id}` : `${base}/search?types=songs&limit=${clean ? 25 : LIMIT}&term=${encodeURIComponent(q!)}`,
     { headers: { Authorization: `Bearer ${await developerToken()}` } },
   );
   if (id && res.status === 404) return []; // no such song
@@ -90,6 +96,7 @@ async function viaAppleMusic(country: string, q: string | null, id: string | nul
     year: (s.attributes.releaseDate ?? "").slice(0, 4) || null,
     image: s.attributes.artwork?.url ? String(s.attributes.artwork.url).replace("{w}", "300").replace("{h}", "300") : null,
     preview: s.attributes.previews?.[0]?.url ?? null,
+    explicit: !!s.attributes.contentRating, // "explicit" or "clean"; ordinary songs have none
   }));
 }
 
@@ -111,8 +118,10 @@ Deno.serve(async (req) => {
     });
 
   try {
-    // { q } searches; { id } looks up one song (used for previews).
-    const { q, id } = await req.json();
+    // { q } searches; { q, clean: true } leaves out explicit songs (kids' parties);
+    // { id } looks up one song (used for previews).
+    const { q, id, clean: wantClean } = await req.json();
+    const clean = wantClean === true && id == null;
     const country = Deno.env.get("APPLE_COUNTRY") || "GB";
     let key: string;
     if (id != null) {
@@ -122,13 +131,13 @@ Deno.serve(async (req) => {
       if (typeof q !== "string" || !q.trim() || q.length > 120) {
         return json({ error: "Bad search" }, 400);
       }
-      key = `${country}:${q.trim().toLowerCase()}`;
+      key = `${country}:${clean ? "clean:" : ""}${q.trim().toLowerCase()}`;
     }
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < TTL) return json({ tracks: hit.tracks });
 
-    const args = [country, id != null ? null : q.trim(), id != null ? String(id) : null] as const;
-    let tracks: unknown[];
+    const args = [country, id != null ? null : q.trim(), id != null ? String(id) : null, clean] as const;
+    let tracks: { explicit: boolean }[];
     try {
       tracks = await viaItunes(...args);
     } catch (e) {
@@ -139,6 +148,7 @@ Deno.serve(async (req) => {
         return json({ error: String((e2 as Error).message ?? e2) }, 502);
       }
     }
+    if (clean) tracks = tracks.filter((t) => !t.explicit).slice(0, LIMIT);
     if (cache.size > 2000) cache.clear();
     cache.set(key, { at: Date.now(), tracks });
     return json({ tracks });
