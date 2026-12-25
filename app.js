@@ -1425,9 +1425,8 @@ async function viewParty(partyId) {
     $list, $deleted);
 
   const $songsPage = h("div", { class: "party-grid" }, addCard, listCard);
-  const $scoresPage = h("div", { class: "party-grid", hidden: true },
-    h("div", { class: "scores-col" }, $rate, h("section", { class: "card list-card" }, h("h2", { text: "Sung so far" }), $sungList)),
-    $board);
+  const $scoresPage = h("div", { class: "party-grid scores-page", hidden: true }, $rate, $board,
+    h("section", { class: "card sung-card" }, h("h2", { text: "Sung so far" }), $sungList));
   $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel, $tabs, $songsPage, $scoresPage));
 
   // --- behaviour ---
@@ -1673,7 +1672,9 @@ async function viewParty(partyId) {
   function scoreOf(s) {
     const singing = new Set(singersOf(s).map(key));
     const got = scores.filter((x) => x.song_id === s.id && !singing.has(key(people.find((p) => p.id === x.person_id)?.name)));
-    return { count: got.length, avg: got.length ? got.reduce((t, x) => t + x.score, 0) / got.length : null };
+    // spread: how many people gave each rating, worst to best.
+    const spread = RATINGS.map((_, i) => got.filter((x) => x.score === i + 1).length);
+    return { count: got.length, spread, avg: got.length ? got.reduce((t, x) => t + x.score, 0) / got.length : null };
   }
   const showScore = (n) => (n === 5 ? "5" : n.toFixed(1));
   // An average as its face and number, so it reads without knowing the scale.
@@ -1832,6 +1833,30 @@ async function viewParty(partyId) {
 
   // --- scoreboard ---
   let boardTab = "singers";
+  let openRow = null; // the row whose spread of scores is showing
+  const shown = (r) => Math.round(r.avg * 10); // level on the score shown means a shared place
+  const ranked = (rows) => {
+    rows.sort((a, b) => shown(b) - shown(a) || b.songs - a.songs || b.count - a.count || a.name.localeCompare(b.name));
+    rows.forEach((r) => { r.place = 1 + rows.filter((x) => shown(x) > shown(r)).length; });
+    return rows;
+  };
+  function spreadBars(r) {
+    const most = Math.max(...r.spread);
+    return h("div", { class: "spread" }, RATINGS.map(([face, word, color], i) => h("div", { class: "spread-row", style: `--c:${color}` },
+      h("span", { class: "spread-label" }, h("span", { "aria-hidden": "true", text: face }), ` ${word}`),
+      h("span", { class: "spread-track", "aria-hidden": "true" }, h("span", { class: "spread-bar", style: `width:${(100 * r.spread[i]) / most}%` })),
+      h("span", { class: "spread-n", text: String(r.spread[i]) }))).reverse());
+  }
+  // The night's winners. Level scores share the title.
+  function bestTile(label, rows, picture, detail) {
+    const top = rows.filter((r) => r.place === 1);
+    const names = top.map((r) => r.name);
+    return h("div", { class: "best" },
+      h("p", { class: "best-label", text: label }), picture(top[0]),
+      h("div", { class: "best-name", text: names.length > 3 ? `${names.length} tied` : names.join(" & ") }),
+      top.length === 1 && detail(top[0]) ? h("div", { class: "muted small", text: detail(top[0]) }) : null,
+      h("div", { class: "best-score", text: faceScore(top[0].avg) }));
+  }
   function renderBoard() {
     const sung = songs.filter((s) => s.played_at);
     $sungList.replaceChildren(...[...sung].sort((a, b) => b.played_at.localeCompare(a.played_at)).map((s) =>
@@ -1841,38 +1866,46 @@ async function viewParty(partyId) {
           h("div", { class: "t-artist", text: s.artist }),
           sungLine(s)))));
     const scored = sung.map((s) => ({ s, ...scoreOf(s) })).filter((x) => x.count && knownSingers(x.s).length);
-    let rows;
-    if (boardTab === "singers") {
-      // A singer's score is the average of their songs, so each song counts the same. Duets count for everyone who sang.
-      const by = new Map();
-      for (const x of scored) for (const n of knownSingers(x.s)) {
-        if (!by.has(key(n))) by.set(key(n), { name: n, avgs: [], count: 0 });
-        const p = by.get(key(n));
-        p.avgs.push(x.avg); p.count += x.count;
-      }
-      rows = [...by.values()].map((p) => ({ avg: p.avgs.reduce((a, b) => a + b, 0) / p.avgs.length, count: p.count, name: displayName(p.name),
-        songs: p.avgs.length, what: h("div", { class: "b-what" }, avatar(p.name, "sm"), nameTag(p.name, false)) }));
-    } else {
-      rows = scored.map((x) => ({ avg: x.avg, count: x.count, name: x.s.title, songs: 1,
-        what: h("button", { class: "b-what b-song", type: "button", onclick: () => openSong(x.s.id) }, cover(x.s.image),
-          h("span", { class: "track-text" }, h("span", { class: "t-title", text: x.s.title }), h("span", { class: "t-artist" }, ...nameTags(knownSingers(x.s))))) }));
+    // A singer's score is the average of their songs, so each song counts the same. Duets count for everyone who sang.
+    const by = new Map();
+    for (const x of scored) for (const n of knownSingers(x.s)) {
+      if (!by.has(key(n))) by.set(key(n), { id: `p:${key(n)}`, name: displayName(n), avgs: [], count: 0, spread: RATINGS.map(() => 0) });
+      const p = by.get(key(n));
+      p.avgs.push(x.avg); p.count += x.count;
+      x.spread.forEach((c, i) => { p.spread[i] += c; });
     }
-    // Level on the score shown means a shared place.
-    const shown = (r) => Math.round(r.avg * 10);
-    rows.sort((a, b) => shown(b) - shown(a) || b.songs - a.songs || b.count - a.count || a.name.localeCompare(b.name));
-    const place = (r) => 1 + rows.filter((x) => shown(x) > shown(r)).length;
+    const singers = ranked([...by.values()].map((p) => ({ ...p, avg: p.avgs.reduce((a, b) => a + b, 0) / p.avgs.length, songs: p.avgs.length })));
+    const performances = ranked(scored.map((x) => ({ ...x, id: `s:${x.s.id}`, name: x.s.title, songs: 1 })));
     const singersTab = boardTab === "singers";
+    const rows = singersTab ? singers : performances;
+    const what = (r) => (singersTab
+      ? h("div", { class: "b-what" }, avatar(r.name, "sm"), nameTag(r.name, false))
+      : h("div", { class: "b-what" }, cover(r.s.image), h("div", { class: "track-text" },
+        h("div", { class: "t-title", text: r.name }), h("div", { class: "t-artist" }, ...nameTags(knownSingers(r.s), false)))));
     $board.replaceChildren(
-      h("div", { class: "row wrap list-head" }, h("h2", { text: "Scoreboard" }),
-        h("div", { class: "seg", role: "group", "aria-label": "Rank by" }, [["singers", "Singers"], ["songs", "Songs"]].map(([v, label]) =>
-          h("button", { class: `seg-btn ${boardTab === v ? "on" : ""}`, type: "button", "aria-pressed": String(boardTab === v), onclick: () => { boardTab = v; renderBoard(); } }, label)))),
-      !rows.length ? h("p", { class: "muted small board-empty", text: "No scores yet. Tap Score on a song that's been sung." })
-        : h("table", { class: "board" },
+      h("h2", { text: "Scoreboard" }),
+      ...(!rows.length ? [h("p", { class: "muted small board-empty", text: "No scores yet. Tap Score on a song that's been sung." })] : [
+        h("div", { class: "bests" },
+          bestTile("Best performer", singers, (r) => avatar(r.name, "lg"), (r) => `average of ${plural(r.songs, "song")}`),
+          bestTile("Best performance", performances, (r) => cover(r.s.image), (r) => joinNames(knownSingers(r.s)))),
+        h("div", { class: "seg", role: "group", "aria-label": "Rank by" }, [["singers", "Performers"], ["songs", "Performances"]].map(([v, label]) =>
+          h("button", { class: `seg-btn ${boardTab === v ? "on" : ""}`, type: "button", "aria-pressed": String(boardTab === v),
+            onclick: () => { boardTab = v; openRow = null; renderBoard(); } }, label))),
+        h("table", { class: "board" },
           h("thead", {}, h("tr", {}, h("th", { scope: "col", "aria-label": "Place" }), h("th", { scope: "col", text: singersTab ? "Singer" : "Song" }),
             h("th", { scope: "col", class: "b-n", text: singersTab ? "Songs" : "Scores" }), h("th", { scope: "col", class: "b-n", text: "Score" }))),
-          h("tbody", {}, rows.map((r) => h("tr", { class: place(r) === 1 ? "first" : "" },
-            h("td", { class: "b-place", text: String(place(r)) }), h("td", {}, r.what),
-            h("td", { class: "b-n muted", text: String(singersTab ? r.songs : r.count) }), h("td", { class: "b-n b-score", text: faceScore(r.avg), "aria-label": `${showScore(r.avg)} out of 5` }))))));
+          h("tbody", {}, rows.flatMap((r) => {
+            const open = openRow === r.id;
+            return [
+              h("tr", { class: `b-row ${open ? "open" : ""}`, onclick: () => { openRow = open ? null : r.id; renderBoard(); } },
+                h("td", { class: "b-place", text: String(r.place) }), h("td", {}, what(r)),
+                h("td", { class: "b-n muted", text: String(singersTab ? r.songs : r.count) }),
+                h("td", { class: "b-n" }, h("button", { class: "b-score", type: "button", "aria-expanded": String(open),
+                  "aria-label": `${r.name}: ${showScore(r.avg)} out of 5. Show the spread of scores` }, faceScore(r.avg)))),
+              open ? h("tr", { class: "b-spread" }, h("td", { colspan: "4" }, spreadBars(r))) : null,
+            ];
+          }).filter(Boolean))),
+      ]));
   }
 
   // Under a sung song: its score (or the button to give one) and who sang it.
