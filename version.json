@@ -2,4 +2,4 @@
 # GitHub Pages (Jekyll) fills this in on every deploy, so the footer shows what's live.
 layout: null
 ---
-{"rev": "{{ site.github.build_revision | slice: 0, 7 }}", "built": "{{ site.time | date_to_xmlschema }}"}
+{"rev": "{{ site.github.build_revision }}", "built": "{{ site.time | date_to_xmlschema }}"}
