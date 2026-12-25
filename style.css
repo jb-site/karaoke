@@ -852,4 +852,19 @@ body.kids .switch-btn { font-size: 15px; padding: 12px 10px; }
 .kids-next-title { font-size: 24px; font-weight: 800; line-height: 1.15; }
 .kids-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .kids-song.sung .art, .kids-song.sung .track-text { opacity: 0.55; }
+.kids-tabs.three { grid-template-columns: 1.1fr 1.2fr 0.8fr; }
+.kids-tabs.three .kids-tab { font-size: clamp(15px, 4.3vw, 20px); padding: 0 4px; }
+.kids-tab[hidden] { display: none; }
+.kids-sung-btns { display: grid; justify-items: center; gap: 2px; flex: none; }
+.kids-sung-btns .linkish { min-height: 36px; padding: 0 6px; }
+.kids-song:has(.kids-faces) { flex-wrap: wrap; }
+.kids-faces { flex-basis: 100%; }
+.kids-faces .sb-face { font-size: 40px; }
+.kids-faces .sb-word { font-family: var(--sign); font-weight: 400; font-size: 16px; }
+.kids-score { font-family: var(--sign); font-size: 24px; color: var(--glow); white-space: nowrap; }
+.kids-score-btn { min-height: 44px; padding: 0 10px; border: 0; background: none; cursor: pointer; }
+.kids-score-btn:focus-visible { outline: 3px solid var(--neon); outline-offset: 2px; border-radius: 12px; }
+.kids-place { width: 34px; flex: none; text-align: center; font-family: var(--sign); font-size: 22px; color: var(--muted); }
+.kids-top { border-color: var(--accent); }
+.kids-top .kids-place { font-size: 28px; }
 .kids-sung-head { margin: 26px 0 0; font-family: var(--sign); font-weight: 400; font-size: 22px; }

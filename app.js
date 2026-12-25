@@ -3,6 +3,7 @@ import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
 import { VIBES, LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
 import { KIDS_VIBES, KIDS_IDEAS, kidsViews } from "./kids.js";
+import { RATINGS, ratingOf, showScore, plural, scoring } from "./scores.js";
 
 // ---------- helpers ----------
 
@@ -743,10 +744,6 @@ async function syncPlaylist(party, songs, hostKey) {
 
 // Who songs added straight to the Apple Music playlist are from, until someone says.
 const APPLE_ADDED = "Apple Music";
-
-// How a performance went, worst to best: a score of 1 to 5.
-const RATINGS = [["🙉", "Ouch", "#7c8cff"], ["😬", "Shaky", "#40c4ff"], ["🙂", "Fine", "#1de9b6"], ["👏", "Great", "#ffb020"], ["🤩", "Legend", "#ff4fd8"]];
-const ratingOf = (n) => RATINGS[Math.min(5, Math.max(1, Math.round(n))) - 1];
 
 // ---------- taking turns ----------
 // Everyone sings once before anyone sings twice. Sung songs (played_at) stay at the top. Each round goes in the order people
@@ -1710,18 +1707,8 @@ async function viewParty(partyId) {
   }
 
   // --- scores: anyone but the singers rates a sung song, 1 to 5 ---
-  const amSinger = (s) => !!me && singersOf(s).some((n) => sameName(n, me.name));
-  const canScore = (s) => !!me && !!s.played_at && knownSingers(s).length > 0 && !amSinger(s);
-  const myScore = (s) => scores.find((x) => x.song_id === s.id && x.person_id === me?.id)?.score ?? null;
-  // If someone scored a song and it later turns out they sang it, their score is left out.
-  function scoreOf(s) {
-    const singing = new Set(singersOf(s).map(key));
-    const got = scores.filter((x) => x.song_id === s.id && !singing.has(key(people.find((p) => p.id === x.person_id)?.name)));
-    // spread: how many people gave each rating, worst to best.
-    const spread = RATINGS.map((_, i) => got.filter((x) => x.score === i + 1).length);
-    return { count: got.length, spread, avg: got.length ? got.reduce((t, x) => t + x.score, 0) / got.length : null };
-  }
-  const showScore = (n) => (n === 5 ? "5" : n.toFixed(1));
+  const { amSinger, canScore, myScore, scoreOf, standings } = scoring({
+    me: () => me, people: () => people, scores: () => scores, singersOf, knownSingers, displayName });
   // Everyone's scores as a sound equaliser: a column per rating, Ouch to Legend, lit by how many gave it.
   // The most popular rating is always full height, so every singer and song gets its own shape.
   function equaliser(spread, steps, labels = false) {
@@ -1733,7 +1720,6 @@ async function viewParty(partyId) {
         labels ? h("span", { class: "eq-word", text: word }) : null)));
   }
   const meter = ({ avg, spread }) => [equaliser(spread, 5), h("span", { text: showScore(avg) })];
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // Scores stay hidden from a guest until they've given theirs, so nobody just copies.
   const canSeeScore = (s) => !canScore(s) || myScore(s) != null;
 
@@ -1888,12 +1874,6 @@ async function viewParty(partyId) {
   // --- scoreboard ---
   let boardTab = "singers";
   let openRow = null; // the row whose spread of scores is showing
-  const shown = (r) => Math.round(r.avg * 10); // level on the score shown means a shared place
-  const ranked = (rows) => {
-    rows.sort((a, b) => shown(b) - shown(a) || b.songs - a.songs || b.count - a.count || a.name.localeCompare(b.name));
-    rows.forEach((r) => { r.place = 1 + rows.filter((x) => shown(x) > shown(r)).length; });
-    return rows;
-  };
   // The night's winners. Level scores share the title.
   function bestTile(label, rows, picture, detail) {
     const top = rows.filter((r) => r.place === 1);
@@ -1913,17 +1893,7 @@ async function viewParty(partyId) {
           h("div", { class: "t-artist", text: s.artist }),
           sungLine(s)),
         inlineScore(s))));
-    const scored = sung.map((s) => ({ s, ...scoreOf(s) })).filter((x) => x.count && knownSingers(x.s).length);
-    // A singer's score is the average of their songs, so each song counts the same. Duets count for everyone who sang.
-    const by = new Map();
-    for (const x of scored) for (const n of knownSingers(x.s)) {
-      if (!by.has(key(n))) by.set(key(n), { id: `p:${key(n)}`, name: displayName(n), avgs: [], count: 0, spread: RATINGS.map(() => 0) });
-      const p = by.get(key(n));
-      p.avgs.push(x.avg); p.count += x.count;
-      x.spread.forEach((c, i) => { p.spread[i] += c; });
-    }
-    const singers = ranked([...by.values()].map((p) => ({ ...p, avg: p.avgs.reduce((a, b) => a + b, 0) / p.avgs.length, songs: p.avgs.length })));
-    const performances = ranked(scored.map((x) => ({ ...x, id: `s:${x.s.id}`, name: x.s.title, songs: 1 })));
+    const { singers, performances } = standings(songs);
     const singersTab = boardTab === "singers";
     const rows = singersTab ? singers : performances;
     const what = (r) => (singersTab
@@ -2320,7 +2290,7 @@ async function isKidsParty(id) {
 }
 
 const kidsUI = kidsViews({
-  h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
+  h, db, $app, store, toast, avatar, nameTag, playCover, cover, montage, randomCovers, turnOrder, singersOf, knownSingers, displayName, sameName, personByName,
   findIdea, byVibe, registerPerson, signIn, openProfile, route, isTestName, isAnyone, appleCall,
   searchSongs: searchApple,
   saveSong: async (partyId, track, name) => {

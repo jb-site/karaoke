@@ -1,6 +1,8 @@
 // Kids' parties: hand-picked song ideas, and the simpler screens kids see.
 // The songs here were chosen for their words, not just Apple's explicit label.
 
+import { KIDS_RATINGS, ratingOf, showScore, scoring } from "./scores.js";
+
 export const KIDS_VIBES = [
   ["pop", "Pop hits", "#ff4fd8", "🔥"],
   ["kpop", "K-pop", "#b26bff", "💜"],
@@ -141,7 +143,7 @@ const IDEA_COUNT = 8;
 
 // The kids' screens. app.js hands over its shared pieces in `ctx`.
 export function kidsViews(ctx) {
-  const { h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
+  const { h, db, $app, store, toast, avatar, nameTag, playCover, cover, montage, randomCovers, turnOrder, singersOf, knownSingers, displayName, sameName, personByName,
     searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName,
     isAnyone, openRoulette, appleCall, sideSwitch, setKid, whoList } = ctx;
 
@@ -246,13 +248,17 @@ export function kidsViews(ctx) {
     }
     document.title = `${info.name} · Kids' Karaoke`;
     const me = ctx.me();
-    let songs = [], deleted = [], guestIds = new Set(), seen = null;
+    let songs = [], scores = [], deleted = [], guestIds = new Set(), seen = null;
     let tab = "pick";
     let vibe = null; // the idea tile that's open
     let ideas = [], ideaSeq = 0, results = null, searchSeq = 0; // results: null = not searching
     const live = () => songs.filter((s) => !s.deleted_at);
 
-    const tabs = [["pick", "Pick a song"], ["list", "Our songs"]].map(([v, label]) =>
+    const { canScore, myScore, scoreOf, standings } = scoring({
+      me: () => ctx.me(), people: () => ctx.people(), scores: () => scores, singersOf, knownSingers, displayName });
+
+    // Scores only shows up once someone has been scored.
+    const tabs = [["pick", "Pick a song"], ["list", "Our songs"], ["scores", "Scores"]].map(([v, label]) =>
       h("button", { class: "kids-tab", type: "button", "data-v": v, onclick: () => { tab = v; render(); scrollTo(0, 0); } }, label));
     const $search = h("input", { class: "field search", type: "search", placeholder: "Song or singer", autocomplete: "off",
       enterkeyhint: "search", "aria-label": "Search songs" });
@@ -260,10 +266,11 @@ export function kidsViews(ctx) {
     const $pick = h("section", {}, h("div", { class: "search-wrap" },
       h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search), $picks);
     const $list = h("section");
+    const $scores = h("section");
     $app.replaceChildren(h("div", { class: "kids-page kids-party-page" },
       h("h1", { class: "party-name", text: info.name }),
       h("div", { class: "kids-tabs", role: "group", "aria-label": "Screens" }, tabs),
-      $pick, $list, grownUps(`./?p=${partyId}&view=full`)));
+      $pick, $list, $scores, grownUps(`./?p=${partyId}&view=full`)));
 
     const onList = (id) => songs.find((s) => s.track_id === id);
 
@@ -367,6 +374,52 @@ export function kidsViews(ctx) {
       if (done) toast("Well done! 👏");
       await refresh();
     }
+    // ---------- scores: tap a song that's been sung, then a face ----------
+    let scoringId = null; // the song whose faces are open
+    async function giveScore(s, n) {
+      const [face, word] = KIDS_RATINGS[n - 1];
+      const mine = { song_id: s.id, person_id: ctx.me().id, score: n };
+      scores = [...scores.filter((x) => !(x.song_id === s.id && x.person_id === mine.person_id)), mine];
+      scoringId = null;
+      seen = null; // drawn ahead of the database, so redraw on the next load
+      render();
+      const { error } = await db.rpc("set_song_score", { p_song_id: s.id, p_person: mine.person_id, p_score: n });
+      toast(error ? "That didn't work. Try again." : `${word}! ${face}`);
+      await refresh();
+    }
+    const faceScore = (r) => h("span", { class: "kids-score" }, h("span", { "aria-hidden": "true", text: ratingOf(r.avg, KIDS_RATINGS)[0] }), ` ${showScore(r.avg)}`);
+    function scoreBtn(s) {
+      const mine = myScore(s);
+      if (canScore(s) && mine == null) {
+        return h("button", { class: "btn btn-accent btn-sm", type: "button", "aria-expanded": String(scoringId === s.id), "aria-label": `Score ${s.title}`,
+          onclick: () => { scoringId = scoringId === s.id ? null : s.id; renderList(); } }, "Score it");
+      }
+      const got = scoreOf(s);
+      if (got.avg == null) return null;
+      // Tap your score to change it.
+      return !canScore(s) ? faceScore(got) : h("button", { class: "kids-score-btn", type: "button", "aria-expanded": String(scoringId === s.id),
+        "aria-label": `${s.title} is on ${showScore(got.avg)}. Change your score`, onclick: () => { scoringId = scoringId === s.id ? null : s.id; renderList(); } }, faceScore(got));
+    }
+    const faces = (s) => (scoringId !== s.id || !canScore(s) ? null : h("div", { class: `score-btns kids-faces ${myScore(s) ? "picked" : ""}`, role: "group", "aria-label": `How was ${s.title}?` },
+      KIDS_RATINGS.map(([face, word, color], i) => h("button", { class: `score-btn ${myScore(s) === i + 1 ? "on" : ""}`, type: "button", style: `--c:${color}`,
+        "aria-pressed": String(myScore(s) === i + 1), onclick: () => giveScore(s, i + 1) },
+      h("span", { class: "sb-face", "aria-hidden": "true", text: face }), h("span", { class: "sb-word", text: word })))));
+
+    function renderScores() {
+      const { singers, performances } = standings(live());
+      const any = singers.length > 0;
+      tabs[2].hidden = !any;
+      tabs[0].parentElement.classList.toggle("three", any);
+      if (!any && tab === "scores") tab = "list";
+      if (!any) return $scores.replaceChildren();
+      const table = (title, rows, what) => h("div", {}, h("h2", { class: "kids-sung-head", text: title }),
+        h("ol", { class: "kids-list" }, rows.map((r) => h("li", { class: `kids-song ${r.place === 1 ? "kids-top" : ""}` },
+          h("span", { class: "kids-place", text: r.place === 1 ? "🏆" : String(r.place) }), ...what(r), faceScore(r)))));
+      $scores.replaceChildren(
+        table("Top singers", singers, (r) => [avatar(r.name), h("div", { class: "track-text" }, h("div", { class: "t-title" }, nameTag(r.name, false)))]),
+        table("Top songs", performances, (r) => [cover(r.s.image), h("div", { class: "track-text" }, h("div", { class: "t-title", text: r.name }), whoSings(r.s))]));
+    }
+
     const whoSings = (s) => h("div", { class: "kids-who" }, singersOf(s).map((n) => nameTag(n)));
     const isMine = (s) => sameName(s.requested_by, ctx.me()?.name ?? "");
 
@@ -376,9 +429,11 @@ export function kidsViews(ctx) {
       const done = order.filter((s) => s.played_at);
       const row = (s) => h("li", { class: `kids-song ${s.played_at ? "sung" : ""}` }, playCover(s),
         h("div", { class: "track-text" }, h("div", { class: "t-title", text: s.title }), whoSings(s)),
-        s.played_at ? h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => sung(s, false) }, "Sing again")
+        s.played_at ? h("div", { class: "kids-sung-btns" }, scoreBtn(s),
+          h("button", { class: "linkish quiet", type: "button", onclick: () => sung(s, false) }, "Sing again"))
           : isMine(s) ? h("button", { class: `btn btn-sm ${armed === s.id ? "kids-sure" : "btn-ghost"}`, type: "button",
-            "aria-label": `Take ${s.title} off the list`, onclick: () => takeOff(s) }, armed === s.id ? "Sure?" : "Remove") : null);
+            "aria-label": `Take ${s.title} off the list`, onclick: () => takeOff(s) }, armed === s.id ? "Sure?" : "Remove") : null,
+        faces(s));
       const [first, ...rest] = next;
       $list.replaceChildren(...(!order.length ? [h("p", { class: "kids-note", text: "No songs yet. Pick the first one!" })] : [
         first ? h("div", { class: "kids-next" },
@@ -401,6 +456,7 @@ export function kidsViews(ctx) {
 
     function render() {
       const n = live().length;
+      renderScores();
       for (const t of tabs) {
         t.classList.toggle("on", t.dataset.v === tab);
         t.setAttribute("aria-pressed", String(t.dataset.v === tab));
@@ -408,6 +464,7 @@ export function kidsViews(ctx) {
       tabs[1].textContent = n ? `Our songs (${n})` : "Our songs";
       $pick.hidden = tab !== "pick";
       $list.hidden = tab !== "list";
+      $scores.hidden = tab !== "scores";
       renderPicks();
       renderList();
     }
@@ -419,17 +476,19 @@ export function kidsViews(ctx) {
       return (again ??= loading.catch(() => {}).then(() => { again = null; return refresh(); }));
     }
     async function load() {
-      const [{ data, error }, { data: g }, { data: pa }] = await Promise.all([
+      const [{ data, error }, { data: g }, { data: pa }, { data: sc }] = await Promise.all([
         db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
         db.from("party_guests").select("person_id").eq("party_id", partyId),
         db.from("parties").select("apple_playlist_id").eq("id", partyId).maybeSingle(),
+        db.from("scores").select("song_id, person_id, score").eq("party_id", partyId).order("song_id").order("person_id"),
       ]);
       if (!current()) return;
       if (g) guestIds = new Set(g.map((x) => x.person_id));
       if (pa) info.apple_playlist_id = pa.apple_playlist_id;
-      const now = error ? seen : JSON.stringify(data);
+      const now = error ? seen : JSON.stringify([data, sc]);
       if (now === seen) return;
       seen = now;
+      if (sc) scores = sc;
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at);
       render();
@@ -462,11 +521,16 @@ export function kidsViews(ctx) {
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
         if ([...songs, ...deleted].some((s) => s.id === p.old?.id)) refresh();
       })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "scores", filter: `party_id=eq.${partyId}` }, refresh)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "scores", filter: `party_id=eq.${partyId}` }, refresh)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "scores" }, (p) => {
+        if (songs.some((s) => s.id === p.old?.song_id)) refresh();
+      })
       .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
     const onVisible = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     ctx.onLeave(() => { db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); });
-    ctx.onPeopleChange(() => { renderList(); });
+    ctx.onPeopleChange(() => { renderList(); renderScores(); });
   }
 
   return { who, landing, party };
