@@ -1,10 +1,10 @@
--- Scores out of 10 for sung songs, and putting the singer right afterwards.
+-- Scores out of 5 for sung songs, and putting the singer right afterwards.
 -- One score per person per song. Safe to run more than once.
 create table if not exists public.scores (
   song_id bigint not null references public.songs(id) on delete cascade,
   person_id bigint not null references public.people(id) on delete cascade,
   party_id text not null references public.parties(id) on delete cascade,
-  score smallint not null check (score between 1 and 10),
+  score smallint not null check (score between 1 and 5),
   scored_at timestamptz not null default now(),
   primary key (song_id, person_id)
 );
@@ -26,7 +26,7 @@ begin
     delete from scores where song_id = p_song_id and person_id = p_person;
     return;
   end if;
-  if p_score not between 1 and 10 then raise exception 'score must be 1 to 10'; end if;
+  if p_score not between 1 and 5 then raise exception 'score must be 1 to 5'; end if;
   select * into s from songs where id = p_song_id and deleted_at is null and played_at is not null;
   if not found then raise exception 'not sung yet'; end if;
   select lower(trim(name)) into who from people where id = p_person;

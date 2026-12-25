@@ -662,15 +662,21 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .sung-by .name-tag { white-space: normal; }
 .pencil { margin-left: 5px; }
 .sung-by:hover .pencil { color: var(--text); }
-.score-btns { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+.score-btns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .score-btn {
-  min-height: 46px; border-radius: 12px; border: 1.5px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--text);
-  font-family: var(--sign); font-size: 21px; cursor: pointer; padding: 0;
+  --c: var(--accent);
+  display: grid; justify-items: center; gap: 4px; padding: 6px 0; border: 0; border-radius: 14px; background: none; cursor: pointer;
+  color: color-mix(in srgb, var(--c) 70%, #fff); font: inherit; font-size: 13px; font-weight: 600; transition: opacity 0.15s;
 }
-.score-btn:hover { border-color: var(--accent); color: var(--accent); }
-.score-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 0 16px rgba(255, 176, 32, 0.55); }
+.sb-face { font-size: 32px; line-height: 1.15; transition: transform 0.15s; }
+.score-btn:hover .sb-face { transform: scale(1.18) rotate(-6deg); }
+.score-btns.picked .score-btn:not(.on) { opacity: 0.4; }
+.score-btns.picked .score-btn:not(.on):hover { opacity: 1; }
+.score-btn.on { background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
+.rate-face { width: 44px; text-align: center; font-size: 38px; line-height: 1.15; flex: none; animation: face-pop 0.45s ease-out; }
+@keyframes face-pop { 0% { transform: scale(0.3) rotate(-25deg); } 60% { transform: scale(1.3) rotate(8deg); } }
+@media (prefers-reduced-motion: reduce) { .rate-face { animation: none; } .score-btn:hover .sb-face { transform: none; } }
 .score-pill:focus-visible, .score-btn:focus-visible, .sung-by:focus-visible, .b-song:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
-@media (max-width: 560px) { .score-btns { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .tabs { display: flex; gap: 26px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
 .tabs[hidden], .party-grid[hidden] { display: none; }
 .tab {
@@ -683,9 +689,10 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .tab-count { min-width: 22px; padding: 1px 7px; border-radius: 99px; background: rgba(255, 176, 32, 0.16); color: var(--accent); font-size: 13px; text-align: center; }
 .tab-count[hidden] { display: none; }
 .scores-col { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
-.party-page .rate-card { border-color: rgba(255, 176, 32, 0.5); padding: 16px 18px; }
+.party-page .rate-card { padding: 14px 16px; }
+.rate-card .art { width: 44px; height: 44px; }
 .rate-card[hidden] { display: none; }
-.rate-head { margin-bottom: 14px; }
+.rate-head { margin-bottom: 8px; }
 .rate-card.done .rate-head { margin-bottom: 0; }
 .rate-song { margin-top: 3px; font-size: 15px; }
 .song-sheet { width: min(460px, 100%); }
@@ -700,7 +707,8 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .board th { font-size: 13px; font-weight: 500; color: var(--muted); text-align: left; padding: 6px 4px; }
 .board td { padding: 9px 4px; border-top: 1px solid var(--line); }
 .board th:first-child { width: 34px; }
-.board .b-n { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.board .b-n { width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
+.board .b-n:last-child { width: 88px; white-space: nowrap; }
 .b-place { color: var(--muted); }
 .b-what { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }
 .b-what .name-tag { overflow: hidden; text-overflow: ellipsis; }
@@ -708,7 +716,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .b-song .art { width: 40px; height: 40px; }
 .b-song .t-title, .b-song .t-artist { display: block; }
 .board .b-score { font-family: var(--sign); font-size: 22px; color: var(--glow); }
-.board .first .b-score { font-size: 28px; text-shadow: 0 0 12px var(--accent); }
+.board .first .b-score { font-size: 24px; text-shadow: 0 0 12px var(--accent); }
 .board-empty { margin: 12px 0 0; }
 
 /* ---------- kids' parties: fewer, bigger things ---------- */
