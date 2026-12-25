@@ -17,6 +17,7 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 2. Share the guest link. Guests add songs with their name.
 3. Guests can delete songs they added or are singing; the host can delete any. Deleted songs sit in a collapsed **Deleted** section where anyone can restore them. With the host link you press **Create Spotify playlist**. Press it again later to update it.
 4. The playlist description lists who requested each song.
+5. Once a song is marked as sung, anyone who didn't sing it can score it out of 10, and **Sung by** can be changed to one person or several. **Scoreboard** ranks singers (average of their songs) and songs. Migration 016.
 
 ## Setup
 

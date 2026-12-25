@@ -148,6 +148,8 @@ function playCover(t, size = "") {
 
 // Who sings a song: the people it was assigned to, or else whoever added it.
 const singersOf = (s) => (s.singers?.length ? s.singers : [s.requested_by]);
+// The people we can name as singers. Songs from the Apple playlist start with none.
+const knownSingers = (s) => singersOf(s).filter((n) => !isAnyone(n) && n !== APPLE_ADDED);
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function joinNames(names) {
   names = names.map((n) => (typeof displayName === "function" ? displayName(n) : n));
@@ -238,11 +240,11 @@ function nameTag(name, withAvatar = true) {
     withAvatar ? h("span", { class: "nt-av", "aria-hidden": "true", text: avatarOf(name) ?? "" }) : null,
     h("span", { text: displayName(name) }));
 }
-function nameTags(names) {
+function nameTags(names, withAvatar = true) {
   const out = [];
   names.forEach((n, i) => {
     if (i) out.push(i === names.length - 1 ? " & " : ", ");
-    out.push(nameTag(n));
+    out.push(nameTag(n, withAvatar));
   });
   return out;
 }
@@ -270,7 +272,7 @@ function renderMe() {
   $me.replaceChildren(h("button", { class: "me-btn", type: "button", style: `--pc:${me.color}`, "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
     avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
     isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null),
-    isOwner() ? h("button", { class: "switch-btn", type: "button", title: "Manage users", "aria-label": "Manage users", onclick: openPeopleManager }, "⚙ Manage") : null,
+    isOwner() ? h("button", { class: "switch-btn", type: "button", title: "Manage users", "aria-label": "Manage users", onclick: openPeopleManager }, "⚙ Manage") : "",
     h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch"));
 }
 
@@ -917,6 +919,7 @@ async function viewParty(partyId) {
   document.title = `${party.name} · Karaoke Night`;
 
   let songs = [];
+  let scores = []; // [{ song_id, person_id, score }]
   const coverRank = new Map();
   let deleted = [];
   let deletedOpen = false;
@@ -939,6 +942,9 @@ async function viewParty(partyId) {
     $guests.hidden = openPanel !== "guests";
     sharePanel.hidden = openPanel !== "share";
     $applePanel.hidden = openPanel !== "apple";
+    $board.hidden = openPanel !== "scores";
+    $boardBtn.setAttribute("aria-expanded", String(openPanel === "scores"));
+    $boardBtn.classList.toggle("on", openPanel === "scores");
     $appleBtn.setAttribute("aria-expanded", String(openPanel === "apple"));
     $appleBtn.classList.toggle("on", openPanel === "apple");
     if (openPanel === "apple") appleInfo();
@@ -949,12 +955,17 @@ async function viewParty(partyId) {
   };
   const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Singers");
   const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Share");
+  // Shows up once the first song has been sung.
+  const $boardBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", hidden: true, onclick: () => togglePanel("scores") }, "Scoreboard");
+  const $board = h("section", { class: "card board-card", hidden: true });
+  const $rate = h("section", { class: "card rate-card", hidden: true, "aria-label": "Score the last song" });
   const partyTop = h("section", { class: "party-top" },
     $collage,
     h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
       $count),
     h("div", { class: "row wrap pt-actions" },
+      $boardBtn,
       $guestsBtn,
       $inviteBtn,
       h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette() }, "Song roulette"),
@@ -1363,7 +1374,7 @@ async function viewParty(partyId) {
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
     $list, $deleted);
 
-  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel,
+  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $board, $guests, sharePanel, $applePanel, $rate,
     h("div", { class: "party-grid" }, addCard, listCard)));
 
   // --- behaviour ---
@@ -1523,7 +1534,10 @@ async function viewParty(partyId) {
       if (seq === searchSeq) $results.replaceChildren(h("p", { class: "muted small", text: "Search isn't working right now. Try again in a moment." }));
     }
   }, 300);
-  $search.addEventListener("input", () => runSearch($search.value.trim()));
+  $search.addEventListener("input", () => {
+    runSearch($search.value.trim());
+    if (!$search.value.trim()) renderRate(); // one may have been waiting for the search to finish
+  });
 
   async function addSong(track, btn) {
     if (isOwner() && !$addAsNew.hidden && !addAs) { $addAsNew.focus(); return toast("Type their name first"); }
@@ -1606,6 +1620,221 @@ async function viewParty(partyId) {
     refresh();
   }
 
+  // --- scores: anyone but the singers marks a sung song out of 10 ---
+  const amSinger = (s) => !!me && singersOf(s).some((n) => sameName(n, me.name));
+  const canScore = (s) => !!me && !!s.played_at && knownSingers(s).length > 0 && !amSinger(s);
+  const myScore = (s) => scores.find((x) => x.song_id === s.id && x.person_id === me?.id)?.score ?? null;
+  // If someone scored a song and it later turns out they sang it, their score is left out.
+  function scoreOf(s) {
+    const singing = new Set(singersOf(s).map(key));
+    const got = scores.filter((x) => x.song_id === s.id && !singing.has(key(people.find((p) => p.id === x.person_id)?.name)));
+    return { count: got.length, avg: got.length ? got.reduce((t, x) => t + x.score, 0) / got.length : null };
+  }
+  const showScore = (n) => (n === 10 ? "10" : n.toFixed(1));
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  // Scores stay hidden from a guest until they've given theirs, so nobody just copies.
+  const canSeeScore = (s) => !canScore(s) || myScore(s) != null;
+
+  async function saveScore(song, score) {
+    if (!me) return;
+    const mine = { song_id: song.id, person_id: me.id, score };
+    scores = scores.filter((x) => !(x.song_id === song.id && x.person_id === me.id));
+    if (score != null) scores.push(mine);
+    songsSeen = null; // drawn ahead of the database, so redraw on the next load
+    renderList();
+    const { error } = await db.rpc("set_song_score", { p_song_id: song.id, p_person: me.id, p_score: score });
+    if (error) toast("Couldn't save that score. Try again.");
+    refresh();
+  }
+
+  function scoreButtons(song, onPick) {
+    const mine = myScore(song);
+    return h("div", { class: "score-btns", role: "group", "aria-label": `Your score for ${song.title}, out of 10` },
+      Array.from({ length: 10 }, (_, i) => h("button", {
+        class: `score-btn ${mine === i + 1 ? "on" : ""}`, type: "button", "aria-pressed": String(mine === i + 1),
+        "aria-label": `${i + 1} out of 10`, onclick: () => onPick(i + 1),
+      }, String(i + 1))));
+  }
+
+  // The latest song this guest hasn't scored, right at the top so it's one tap.
+  const skipKey = () => `score-skip:${partyId}:${me?.id}`;
+  let thanks = null; // { id, timer }: just scored, stays up a moment before the next one
+  function renderRate() {
+    const recent = Date.now() - 12 * 3600000;
+    const skipped = store.get(skipKey()) ?? [];
+    const next = !me || !amGuest() ? [] : songs
+      .filter((s) => canScore(s) && myScore(s) == null && new Date(s.played_at) > recent && !skipped.includes(s.id))
+      .sort((a, b) => b.played_at.localeCompare(a.played_at));
+    const done = thanks && songs.find((s) => s.id === thanks.id && canScore(s) && myScore(s) != null);
+    const song = done || next[0];
+    if (!song) { $rate.hidden = true; return; }
+    // Don't push the page down while someone is picking from search results.
+    if ($rate.hidden && $search.value.trim()) return;
+    const { avg, count } = scoreOf(song);
+    $rate.hidden = false;
+    $rate.classList.toggle("done", !!done);
+    $rate.replaceChildren(
+      h("div", { class: "row rate-head" },
+        cover(song.image),
+        h("div", { class: "track-text" },
+          h("h2", { text: done ? `You gave it ${myScore(song)}` : "How was that?" }),
+          h("div", { class: "rate-song" }, ...nameTags(knownSingers(song)), ` sang ${song.title}`),
+          done ? h("div", { class: "muted small", text: `${showScore(avg)} from ${plural(count, "score")}` }) : null),
+        done ? null : h("button", { class: "linkish quiet", type: "button", onclick: () => {
+          store.set(skipKey(), [...skipped, song.id]);
+          renderRate();
+        } }, "Skip")),
+      done ? "" : scoreButtons(song, (n) => {
+        clearTimeout(thanks?.timer);
+        thanks = { id: song.id, timer: setTimeout(() => { thanks = null; renderRate(); }, 2500) };
+        saveScore(song, n);
+      }));
+  }
+
+  // Score a song, see its result, or put right who sang it.
+  let redrawSheet = null;
+  function openSong(id, { editing = false } = {}) {
+    let picked = null; // names while changing the singers
+    const close = () => { $overlay.remove(); redrawSheet = null; document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    const $body = h("div");
+    const $other = h("input", { class: "field field-sm", placeholder: "Someone else", maxlength: "40", list: "singer-options",
+      autocomplete: "off", enterkeyhint: "done", "aria-label": "Someone else who sang",
+      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } } });
+    const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+      h("div", { class: "card profile song-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Score and singers" }, $body));
+    const isPicked = (n) => picked.some((x) => sameName(x, n));
+    function addOther() {
+      const n = $other.value.replace(/\s+/g, " ").trim();
+      if (!n) return true;
+      if (isAnyone(n) || sameName(n, APPLE_ADDED)) { toast("Pick a real name"); return false; }
+      if (!isPicked(n)) picked.push(personByName(n)?.name ?? n);
+      $other.value = "";
+      draw();
+      return true;
+    }
+    async function saveSingers(song, btn) {
+      if (!addOther()) return;
+      if (!picked.length) return toast("Pick who sang it");
+      if (picked.length > 10) return toast("Ten singers at most");
+      btn.disabled = true;
+      const names = [...picked];
+      const { error } = await db.rpc("set_song_singers", { p_song_id: song.id, p_names: names });
+      if (error) { btn.disabled = false; return toast("Couldn't save that. Try again."); }
+      // Whoever sang joins the party's guest list.
+      await Promise.all(names.map(async (n) => {
+        const p = personByName(n) ?? await registerPerson(n).catch(() => null);
+        if (p && !guestIds.has(p.id)) await db.rpc("set_guest", { p_party: partyId, p_person: p.id, p_here: true });
+      }));
+      picked = null; editing = false;
+      toast(`Sung by ${joinNames(names)}`);
+      await refresh();
+      redrawSheet?.();
+    }
+    function draw() {
+      const song = songs.find((s) => s.id === id);
+      if (!song || !song.played_at) return close();
+      const singers = knownSingers(song);
+      if (editing && !picked) picked = singers.map(displayName);
+      const typing = document.activeElement === $other;
+      const head = [
+        h("div", { class: "row r-top" }, h("p", { class: "eyebrow", text: editing ? "Who sang it?" : "Score" }),
+          h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕")),
+        h("div", { class: "row sheet-song" }, cover(song.image),
+          h("div", { class: "track-text" }, h("div", { class: "t-title", text: song.title }), h("div", { class: "t-artist", text: song.artist }))),
+      ];
+      if (editing) {
+        const names = [...guests().map((p) => p.name), ...picked.filter((n) => !guests().some((p) => sameName(p.name, n)))]
+          .sort((a, b) => a.localeCompare(b));
+        const saveBtn = h("button", { class: "btn btn-accent", type: "button", onclick: () => saveSingers(song, saveBtn) }, "Save");
+        $body.replaceChildren(...head,
+          h("div", { class: "pick-people" }, names.map((n) => h("button", {
+            class: `person-chip ${isPicked(n) ? "on" : ""}`, type: "button", style: `--pc:${colorOf(n)}`, "aria-pressed": String(isPicked(n)),
+            onclick: () => { picked = isPicked(n) ? picked.filter((x) => !sameName(x, n)) : [...picked, n]; draw(); },
+          }, h("span", { "aria-hidden": "true", text: avatarOf(n) ?? "" }), n))),
+          h("div", { class: "row guest-add" }, $other,
+            h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: addOther }, "Add"),
+            h("datalist", { id: "singer-options" }, visiblePeople().filter((p) => !names.some((n) => sameName(n, p.name))).map((p) => h("option", { value: p.name })))),
+          h("div", { class: "row sheet-actions" }, saveBtn,
+            h("button", { class: "btn btn-ghost", type: "button", onclick: () => { if (!singers.length) return close(); picked = null; editing = false; $other.value = ""; draw(); } }, "Cancel")));
+        if (typing) $other.focus();
+        return;
+      }
+      const { avg, count } = scoreOf(song);
+      const mine = myScore(song);
+      $body.replaceChildren(...head,
+        h("div", { class: "sheet-singers" }, singers.length ? ["Sung by ", ...nameTags(singers)] : "We don't know who sang this.", " ",
+          h("button", { class: "linkish quiet", type: "button", onclick: () => { editing = true; draw(); } }, singers.length ? "Change" : "Say who")),
+        canSeeScore(song) && singers.length ? h("div", { class: "sheet-result" },
+          avg == null ? h("span", { class: "muted", text: "No scores yet" })
+            : [h("span", { class: "big-score", text: showScore(avg) }), h("span", { class: "muted small", text: `from ${plural(count, "score")}` })]) : "",
+        canScore(song) ? h("p", { class: "label", text: mine == null ? "Your score out of 10" : "Your score" }) : "",
+        canScore(song) ? scoreButtons(song, (n) => saveScore(song, n)) : "",
+        canScore(song) && mine != null ? h("button", { class: "linkish quiet sheet-clear", type: "button", onclick: () => saveScore(song, null) }, "Remove my score") : "",
+        amSinger(song) ? h("p", { class: "muted small", text: "You sang this one, so the others score it." }) : "");
+    }
+    redrawSheet = draw;
+    document.addEventListener("keydown", onKey);
+    document.body.append($overlay);
+    draw();
+  }
+
+  // --- scoreboard ---
+  let boardTab = "singers";
+  function renderBoard() {
+    const sung = songs.filter((s) => s.played_at);
+    $boardBtn.hidden = !sung.length;
+    if (!sung.length && openPanel === "scores") togglePanel("scores");
+    const scored = sung.map((s) => ({ s, ...scoreOf(s) })).filter((x) => x.count && knownSingers(x.s).length);
+    let rows;
+    if (boardTab === "singers") {
+      // A singer's score is the average of their songs, so each song counts the same. Duets count for everyone who sang.
+      const by = new Map();
+      for (const x of scored) for (const n of knownSingers(x.s)) {
+        if (!by.has(key(n))) by.set(key(n), { name: n, avgs: [], count: 0 });
+        const p = by.get(key(n));
+        p.avgs.push(x.avg); p.count += x.count;
+      }
+      rows = [...by.values()].map((p) => ({ avg: p.avgs.reduce((a, b) => a + b, 0) / p.avgs.length, count: p.count, name: displayName(p.name),
+        songs: p.avgs.length, what: h("div", { class: "b-what" }, avatar(p.name, "sm"), nameTag(p.name, false)) }));
+    } else {
+      rows = scored.map((x) => ({ avg: x.avg, count: x.count, name: x.s.title, songs: 1,
+        what: h("button", { class: "b-what b-song", type: "button", onclick: () => openSong(x.s.id) }, cover(x.s.image),
+          h("span", { class: "track-text" }, h("span", { class: "t-title", text: x.s.title }), h("span", { class: "t-artist" }, ...nameTags(knownSingers(x.s))))) }));
+    }
+    // Level on the score shown means a shared place.
+    const shown = (r) => Math.round(r.avg * 10);
+    rows.sort((a, b) => shown(b) - shown(a) || b.songs - a.songs || b.count - a.count || a.name.localeCompare(b.name));
+    const place = (r) => 1 + rows.filter((x) => shown(x) > shown(r)).length;
+    const singersTab = boardTab === "singers";
+    $board.replaceChildren(
+      h("div", { class: "row wrap list-head" }, h("h2", { text: "Scoreboard" }),
+        h("div", { class: "seg", role: "group", "aria-label": "Rank by" }, [["singers", "Singers"], ["songs", "Songs"]].map(([v, label]) =>
+          h("button", { class: `seg-btn ${boardTab === v ? "on" : ""}`, type: "button", "aria-pressed": String(boardTab === v), onclick: () => { boardTab = v; renderBoard(); } }, label)))),
+      !rows.length ? h("p", { class: "muted small board-empty", text: "No scores yet. Tap Score on a song that's been sung." })
+        : h("table", { class: "board" },
+          h("thead", {}, h("tr", {}, h("th", { scope: "col", "aria-label": "Place" }), h("th", { scope: "col", text: singersTab ? "Singer" : "Song" }),
+            h("th", { scope: "col", class: "b-n", text: singersTab ? "Songs" : "Scores" }), h("th", { scope: "col", class: "b-n", text: "Score" }))),
+          h("tbody", {}, rows.map((r) => h("tr", { class: place(r) === 1 ? "first" : "" },
+            h("td", { class: "b-place", text: String(place(r)) }), h("td", {}, r.what),
+            h("td", { class: "b-n muted", text: String(singersTab ? r.songs : r.count) }), h("td", { class: "b-n b-score", text: showScore(r.avg) }))))));
+  }
+
+  // Under a sung song: its score (or the button to give one) and who sang it.
+  function sungLine(s) {
+    const singers = knownSingers(s);
+    if (!singers.length) {
+      return h("div", { class: "sung-line" }, h("button", { class: "score-pill", type: "button", onclick: () => openSong(s.id, { editing: true }) }, "Who sang it?"));
+    }
+    const { avg } = scoreOf(s);
+    const todo = canScore(s) && myScore(s) == null;
+    return h("div", { class: "sung-line" },
+      todo || avg != null ? h("button", { class: `score-pill ${todo ? "" : "done"}`, type: "button", onclick: () => openSong(s.id),
+        "aria-label": todo ? `Score ${s.title}` : `${s.title} scored ${showScore(avg)}. See more` }, todo ? "Score" : `★ ${showScore(avg)}`) : null,
+      h("button", { class: "sung-by", type: "button", title: "Change who sang it", "aria-label": `Sung by ${joinNames(singers)}. Change who sang ${s.title}`,
+        onclick: () => openSong(s.id, { editing: true }) }, h("span", {}, "Sung by ", ...nameTags(singers, false)), h("span", { class: "pencil", "aria-hidden": "true" }, "✎")));
+  }
+
   async function restoreSong(song) {
     const { error } = await db.rpc("set_song_deleted", { p_song_id: song.id, p_deleted: false });
     if (error) return toast("Couldn't bring that back.");
@@ -1652,8 +1881,11 @@ async function viewParty(partyId) {
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
-          h("div", { class: "t-artist" }, s.artist, " · ", nameTag(s.requested_by, false)),
-          s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
+          // Once sung, the singer has a line of their own, so only name the adder if it was someone else.
+          h("div", { class: "t-artist" }, s.artist, ...(!s.played_at ? [" · ", nameTag(s.requested_by, false)]
+            : s.requested_by === APPLE_ADDED || knownSingers(s).some((n) => sameName(n, s.requested_by)) ? []
+            : [" · added by ", nameTag(s.requested_by, false)])),
+          s.played_at ? sungLine(s) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
@@ -1728,6 +1960,9 @@ async function viewParty(partyId) {
       $syncBtn.textContent = party.spotify_playlist_id ? "Update Spotify playlist" : "Create Spotify playlist";
     }
     renderResults();
+    renderRate();
+    renderBoard();
+    redrawSheet?.();
   }
 
   // Several updates often land together (your own add, its live update, the guest list).
@@ -1743,10 +1978,11 @@ async function viewParty(partyId) {
   let songsSeen = null;
   let guestsSeen = null;
   async function load() {
-    const [{ data, error }, { data: g }, { data: pa }] = await Promise.all([
+    const [{ data, error }, { data: g }, { data: pa }, { data: sc }] = await Promise.all([
       db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
       db.from("party_guests").select("person_id").eq("party_id", partyId),
       db.from("parties").select("apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
+      db.from("scores").select("song_id, person_id, score").eq("party_id", partyId).order("song_id").order("person_id"),
     ]);
     if (pa) party.apple_tracking_until = pa.apple_tracking_until;
     if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); apple.info = undefined; renderApple(); appleInfo(); }
@@ -1756,9 +1992,10 @@ async function viewParty(partyId) {
       const seen = [...guestIds].sort((a, b) => a - b).join();
       if (seen !== guestsSeen) { guestsSeen = seen; renderGuests(); renderJoin(); renderAddAs(); }
     }
-    const seen = error ? songsSeen : JSON.stringify(data);
+    const seen = error ? songsSeen : JSON.stringify([data, sc]);
     if (seen !== songsSeen) {
       songsSeen = seen;
+      if (sc) scores = sc;
       songs = data.filter((s) => !s.deleted_at);
       deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
       renderList();
@@ -1808,12 +2045,17 @@ async function viewParty(partyId) {
     .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
       if ([...songs, ...deleted].some((s) => s.id === p.old?.id)) refresh();
     })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "scores", filter: `party_id=eq.${partyId}` }, refresh)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "scores", filter: `party_id=eq.${partyId}` }, refresh)
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "scores" }, (p) => {
+      if (songs.some((s) => s.id === p.old?.song_id)) refresh();
+    })
     // Joined, or rejoined after the connection dropped: catch up on anything missed.
     .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
   // Catch up when a phone wakes back up.
   const onVisible = () => { if (!document.hidden) refresh(); };
   document.addEventListener("visibilitychange", onVisible);
-  leaveView = () => { db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(appleTimer); };
+  leaveView = () => { clearTimeout(thanks?.timer); redrawSheet = null; db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(appleTimer); };
 
   // Back from Spotify login: carry on creating the playlist.
   if (isHost && sessionStorage.getItem("spotifyResume")) {

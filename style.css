@@ -640,7 +640,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .apple-tag { font-size: 0.8em; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted, #9a9ab0); white-space: nowrap; }
 .apple-tag.ok { background: rgba(61, 220, 132, 0.15); color: #3ddc84; }
 
-.song.sung { opacity: 0.55; }
+.song.sung .art, .song.sung .t-title, .song.sung .t-artist { opacity: 0.55; }
 .song.sung .num { color: #3ddc84; }
 .sung-btn { background: none; border: 1px solid var(--line); color: var(--muted, #9a9ab0); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; flex: none; font-size: 0.9em; }
 .sung-btn:hover { border-color: #3ddc84; color: #3ddc84; }
@@ -649,3 +649,55 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .night p { margin: 0; flex: 1 1 240px; }
 
 .adder-pick { margin-top: 6px; background: rgba(255, 176, 32, 0.12); color: var(--accent); border: 1px solid rgba(255, 176, 32, 0.4); border-radius: 99px; padding: 4px 10px; font: inherit; font-size: 0.85em; }
+
+/* Scores */
+.sung-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.score-pill {
+  min-height: 30px; padding: 3px 13px; border-radius: 99px; cursor: pointer; flex: none;
+  border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-size: 14px; font-weight: 700;
+}
+.score-pill:hover { background: rgba(255, 176, 32, 0.16); }
+.score-pill.done { border-color: transparent; background: rgba(255, 176, 32, 0.14); font-variant-numeric: tabular-nums; }
+.sung-by { min-width: 0; min-height: 30px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sung-by .name-tag { white-space: normal; }
+.pencil { margin-left: 5px; }
+.sung-by:hover .pencil { color: var(--text); }
+.score-btns { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+.score-btn {
+  min-height: 46px; border-radius: 12px; border: 1.5px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--text);
+  font-family: var(--sign); font-size: 21px; cursor: pointer; padding: 0;
+}
+.score-btn:hover { border-color: var(--accent); color: var(--accent); }
+.score-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 0 16px rgba(255, 176, 32, 0.55); }
+.score-pill:focus-visible, .score-btn:focus-visible, .sung-by:focus-visible, .b-song:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+@media (max-width: 560px) { .score-btns { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.party-page > .rate-card, .party-page > .board-card { margin: 0 0 20px; }
+.party-page > .rate-card { border-color: rgba(255, 176, 32, 0.5); padding: 16px 18px; }
+.rate-card[hidden] { display: none; }
+.rate-head { margin-bottom: 14px; }
+.rate-card.done .rate-head { margin-bottom: 0; }
+.rate-song { margin-top: 3px; font-size: 15px; }
+.song-sheet { width: min(460px, 100%); }
+.sheet-song { margin: 10px 0 14px; }
+.sheet-singers { line-height: 1.6; }
+.sheet-result { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; }
+.big-score { font-family: var(--sign); font-size: 52px; line-height: 1.1; color: var(--glow); text-shadow: 0 0 14px var(--accent); }
+.song-sheet .score-btns { margin: 8px 0 14px; }
+.song-sheet .label { margin-top: 16px; }
+.song-sheet .guest-add, .sheet-actions { margin-top: 14px; }
+.board { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
+.board th { font-size: 13px; font-weight: 500; color: var(--muted); text-align: left; padding: 6px 4px; }
+.board td { padding: 9px 4px; border-top: 1px solid var(--line); }
+.board th:first-child { width: 34px; }
+.board .b-n { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.b-place { color: var(--muted); }
+.b-what { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }
+.b-what .name-tag { overflow: hidden; text-overflow: ellipsis; }
+.b-song { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.b-song .art { width: 40px; height: 40px; }
+.b-song .t-title, .b-song .t-artist { display: block; }
+.board .b-score { font-family: var(--sign); font-size: 22px; color: var(--glow); }
+.board .first .b-score { font-size: 28px; text-shadow: 0 0 12px var(--accent); }
+.board-empty { margin: 12px 0 0; }
+.party-page > .board-card { max-width: 620px; }
+@media (max-width: 560px) { .song.sung .num { display: none; } }
