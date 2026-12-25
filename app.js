@@ -200,7 +200,7 @@ const displayName = (n) => (isAnyone(n) ? ANYONE : personByName(n)?.name ?? (n ?
 const avatarOf = (name) => (isAnyone(name) ? "🎲" : personByName(name)?.avatar ?? null);
 
 async function loadPeople() {
-  const { data, error } = await db.from("people").select("id, name, color, avatar").order("name");
+  const { data, error } = await db.from("people").select("id, name, color, avatar, kid").order("name");
   if (error) return;
   people = data;
   const meId = store.get("meId");
@@ -215,6 +215,15 @@ async function registerPerson(name) {
   const p = data[0];
   people = [...people.filter((x) => x.id !== p.id), p].sort((a, b) => a.name.localeCompare(b.name));
   return p;
+}
+
+// Mark someone as a kid, or not. Returns whether it saved.
+async function setKid(p, kid) {
+  const { data, error } = await db.rpc("set_person_kid", { p_id: p.id, p_kid: kid });
+  if (error || !data?.[0]) return false;
+  people = people.map((x) => (x.id === p.id ? { ...x, ...data[0] } : x));
+  if (me?.id === p.id) Object.assign(me, data[0]);
+  return true;
 }
 
 function signIn(p) {
@@ -283,6 +292,7 @@ function openProfile({ welcome = false } = {}) {
   let moreAv = false; // always start at 3 rows; your current one is in the preview above
   const $nameField = h("input", { class: "field field-sm", value: me.name, maxlength: "40", "aria-label": "Your name",
     oninput: () => render() });
+  const $kid = h("input", { type: "checkbox", checked: me.kid });
   const $preview = h("div", { class: "profile-preview" });
   const $avatars = h("div", { class: "pick-grid" });
   const $colors = h("div", { class: "pick-grid colors" });
@@ -337,6 +347,7 @@ function openProfile({ welcome = false } = {}) {
       renderMe();
       onPeopleChange();
     }
+    if ($kid.checked !== !!me.kid && !(await setKid(me, $kid.checked))) return toast("Couldn't save that. Try again.");
     close();
   }
   const $box = h("div", { class: "card profile", role: "dialog", "aria-label": "Your avatar" },
@@ -348,6 +359,7 @@ function openProfile({ welcome = false } = {}) {
     welcome ? h("p", { class: "muted", text: "Here's your avatar and colour. Change them if you like." }) : null,
     $preview,
     h("p", { class: "label", text: "Name" }), $nameField,
+    h("label", { class: "kids-check kid-tick" }, $kid, h("span", { text: "Kid" })),
     h("p", { class: "label", text: "Avatar" }), $avatars, $avNote,
     h("p", { class: "label", text: "Colour" }), $colors, $colNote,
     h("div", { class: "row wrap profile-actions" },
@@ -421,6 +433,8 @@ async function openPeopleManager() {
       onchange: (e) => setLook(p, { color: e.target.value }) },
       [...new Set([p.color, ...COLORS])].map((c) => h("option", { value: c, selected: c === p.color, disabled: colOwner.has(c),
         text: `${COLOR_NAMES[c] ?? c}${colOwner.has(c) ? ` (${colOwner.get(c)})` : ""}` })));
+    const $kid = h("input", { type: "checkbox", checked: p.kid, "aria-label": `${p.name} is a kid`,
+      onchange: async (e) => { if (!(await setKid(p, e.target.checked))) toast("Couldn't save. Try again."); render(); } });
     const $parties = h("div", { class: "pa-parties" }, active.map((party) => {
       const k = `${party.id}:${p.id}`;
       const on = guestSet.has(k);
@@ -447,7 +461,8 @@ async function openPeopleManager() {
     return h("div", { class: "pa-row", style: `--pc:${p.color}` },
       h("div", { class: "pa-who" }, avatar(p), $name,
         isTestName(p.name) ? h("span", { class: "pill pm-test", title: "Test name: only you see it", text: "test" }) : null),
-      h("div", { class: "pa-look" }, $av, h("span", { class: "pa-dot", "aria-hidden": "true" }), $col),
+      h("div", { class: "pa-look" }, $av, h("span", { class: "pa-dot", "aria-hidden": "true" }), $col,
+        h("label", { class: "pa-kid" }, $kid, "Kid")),
       $parties, $del);
   }
 
@@ -474,6 +489,20 @@ async function openPeopleManager() {
 
 // Hook for the current view to repaint names when someone changes colour.
 let onPeopleChange = () => {};
+
+// The names on "Who are you?": adults or kids, with a button to see the others.
+function whoList(list, kids, draw) {
+  const $el = h("div", { class: "who-list" });
+  const show = (showKids) => {
+    const shown = list.filter((p) => !!p.kid === showKids);
+    $el.replaceChildren(...[draw(shown),
+      showKids !== kids || shown.length < list.length
+        ? h("button", { class: "btn btn-ghost btn-sm who-swap", type: "button", onclick: () => show(!showKids) }, showKids ? "Show adults" : "Show kids")
+        : null].flat().filter(Boolean));
+  };
+  show(kids);
+  return $el;
+}
 
 // First thing on the site: say who you are.
 async function viewWhoAreYou() {
@@ -513,18 +542,21 @@ async function viewWhoAreYou() {
   const choose = (p) => { signIn(p); route(); };
   const sorted = people.filter((p) => !isTestName(p.name)).sort((a, b) =>
     (key(b.name) === key(OWNER)) - (key(a.name) === key(OWNER)) || a.name.localeCompare(b.name));
-  const here = sorted.filter((p) => invited.has(p.id));
-  const rest = sorted.filter((p) => !invited.has(p.id));
   const grid = (list) => h("div", { class: "people-grid" }, list.map((p) => h("button", {
     class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
   }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name }))));
   $app.replaceChildren(neonHero(), pid ? "" : sideSwitch(false), h("section", { class: "card narrow who neon-card" },
     h("h2", { class: "big", text: "Who are you?" }),
     sorted.length ? h("p", { class: "muted", text: "Tap your name." }) : null,
-    here.length ? h("p", { class: "label who-group", text: "On the guest list" }) : null,
-    here.length ? grid(here) : null,
-    here.length && rest.length ? h("details", { class: "who-more" }, h("summary", { text: "Someone else" }), grid(rest))
-      : rest.length ? grid(rest) : null,
+    whoList(sorted, false, (list) => {
+      const here = list.filter((p) => invited.has(p.id));
+      const rest = list.filter((p) => !invited.has(p.id));
+      return [
+        here.length ? h("p", { class: "label who-group", text: "On the guest list" }) : null,
+        here.length ? grid(here) : null,
+        here.length && rest.length ? h("details", { class: "who-more" }, h("summary", { text: "Someone else" }), grid(rest))
+          : rest.length ? grid(rest) : null];
+    }),
     h("label", { class: "label", text: sorted.length ? "New here? Add your name" : "Your name" }),
     form));
   if (!sorted.length) input.focus();
@@ -1981,7 +2013,7 @@ const kidsUI = kidsViews({
     if (!error) await joinParty(partyId, name);
     return error;
   },
-  joinParty, sideSwitch,
+  joinParty, sideSwitch, setKid, whoList,
   isOwnerName: (n) => key(n) === key(OWNER),
   me: () => me,
   people: () => people,

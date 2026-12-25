@@ -438,7 +438,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 .swatch.taken::after { content: none; }
 .sw-av { font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
 .taken-note { min-height: 20px; margin: 6px 0 0; font-size: 13px; color: var(--muted); }
-.pick-grid.colors { grid-template-columns: repeat(8, 1fr); }
+.pick-grid.colors { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 .foot-link { font-size: 12px; color: var(--muted); }
 
 /* guest list */
@@ -458,6 +458,9 @@ main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 60px; }
 }
 .join-banner[hidden] { display: none; }
 .who-group { text-align: left; margin-top: 4px; }
+.who-list { margin-bottom: 18px; text-align: center; }
+.who-list .people-grid { margin-bottom: 14px; }
+.kid-tick { margin-top: 6px; }
 .who-more { text-align: left; margin: -8px 0 18px; }
 .who-more summary { cursor: pointer; color: var(--muted); font-weight: 600; font-size: 14px; padding: 4px 0; }
 .guest-add { gap: 8px; width: 100%; }
@@ -535,6 +538,8 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .pa-look { display: flex; align-items: center; gap: 6px; }
 .pa-av { width: 64px; font-size: 18px; padding: 6px 8px; }
 .pa-col { width: 140px; }
+.pa-kid { display: flex; align-items: center; gap: 6px; min-height: 36px; margin-left: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pa-kid input { width: 20px; height: 20px; accent-color: var(--accent); }
 .pa-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pc); box-shadow: 0 0 8px var(--pc); flex: none; }
 .pa-parties { display: flex; flex-wrap: wrap; gap: 6px; }
 .pa-party {
@@ -546,6 +551,13 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 @media (max-width: 760px) {
   .pa-row { grid-template-columns: 1fr auto; }
   .pa-parties { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .pa-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pa-look { grid-column: 1 / -1; grid-row: 2; }
+  .pa-col { flex: 1; min-width: 0; }
+  button.pa-del { grid-column: 2; grid-row: 1; }
+  span.pa-del { display: none; }
 }
 
 /* calmer party page: the party name is the one glow; songs lead */

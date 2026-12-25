@@ -143,7 +143,7 @@ const IDEA_COUNT = 8;
 export function kidsViews(ctx) {
   const { h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
     searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName,
-    isAnyone, openRoulette, appleCall, sideSwitch } = ctx;
+    isAnyone, openRoulette, appleCall, sideSwitch, setKid, whoList } = ctx;
 
   const RAINBOW = ["#ff4fd8", "#ffd24a", "#3dff9a", "#00e5ff", "#ff7a1a", "#b26bff"];
   const sign = () => h("div", { class: "kids-sign" },
@@ -161,22 +161,9 @@ export function kidsViews(ctx) {
   }
 
   // ---------- who are you? ----------
-  async function who(partyId) {
-    const current = ctx.stillHere();
+  function who(partyId) {
     document.title = "Who are you? · Kids' Karaoke";
-    let ids = new Set();
-    try {
-      const parties = await kidsParties();
-      const wanted = [...new Set([...parties.map((p) => p.id), partyId].filter(Boolean))];
-      if (wanted.length) {
-        const { data } = await db.from("party_guests").select("person_id").in("party_id", wanted);
-        ids = new Set((data ?? []).map((g) => g.person_id));
-      }
-    } catch { /* they can still type a name */ }
-    if (!current()) return;
-    // Only people who've been to a kids' party: no list of grown-ups to scroll through.
-    const kids = ctx.people().filter((p) => ids.has(p.id) && !isOwnerName(p.name) && !isTestName(p.name))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const list = ctx.people().filter((p) => !isTestName(p.name)).sort((a, b) => a.name.localeCompare(b.name));
     const input = h("input", { class: "field", placeholder: "Type your name", maxlength: "40", autocomplete: "off", "aria-label": "Your name", required: true });
     const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Go!");
     const choose = (p) => { signIn(p); route(); };
@@ -188,17 +175,22 @@ export function kidsViews(ctx) {
       const existing = personByName(name);
       if (existing) return choose(existing);
       btn.disabled = true;
-      try { choose(await registerPerson(name)); openProfile({ welcome: true }); }
+      try {
+        const p = await registerPerson(name);
+        await setKid(p, true); // new here, on the kids' side
+        choose(ctx.people().find((x) => x.id === p.id) ?? p);
+        openProfile({ welcome: true });
+      }
       catch { toast("That didn't work. Try again."); }
       btn.disabled = false;
     } }, input, btn);
     $app.replaceChildren(h("div", { class: "kids-page" }, sign(), partyId ? null : sideSwitch(true),
       h("section", { class: "card neon-card" },
         h("h2", { class: "big", text: "Who are you?" }),
-        kids.length ? h("div", { class: "people-grid" }, kids.map((p) => h("button", {
+        whoList(list, true, (shown) => shown.length ? h("div", { class: "people-grid" }, shown.map((p) => h("button", {
           class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
-        }, avatar(p, "xl"), h("span", { class: "person-name", text: p.name })))) : null,
-        kids.length ? h("p", { class: "label", text: "Not here? Type your name" }) : null,
+        }, avatar(p, "xl"), h("span", { class: "person-name", text: p.name })))) : null),
+        list.length ? h("p", { class: "label", text: "Not here? Type your name" }) : null,
         form),
       partyId ? grownUps(`./?p=${partyId}&view=full`) : null));
   }
