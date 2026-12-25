@@ -1865,25 +1865,56 @@ async function viewParty(partyId) {
 
 // ---------- version stamp (filled in by GitHub Pages on each deploy) ----------
 
-// The version is "1.N", where N counts the changes (commits) in the build that's live.
-// GitHub Pages stamps the commit into version.json; GitHub's API turns it into a count.
-(async () => {
-  try {
-    const { rev, built } = await (await fetch("version.json", { cache: "no-store" })).json();
-    if (!rev || rev.includes("{")) return;
-    let n = store.get(`build:${rev}`);
-    if (!n) {
-      const res = await fetch(`https://api.github.com/repos/jb-site/karaoke/commits?sha=${rev}&per_page=1`);
+// The version is "1.N", where N counts the changes (commits) in the build this page is running.
+// GitHub Pages stamps the commit into index.html; GitHub's API turns it into a count.
+const build = document.querySelector('meta[name="build"]');
+const myRev = build?.content && !build.content.includes("{") ? build.content : null;
+
+async function showVersion() {
+  if (!myRev) return; // leave "dev build"
+  let n = store.get(`build:${myRev}`);
+  if (!n) {
+    try {
+      const res = await fetch(`https://api.github.com/repos/jb-site/karaoke/commits?sha=${myRev}&per_page=1`);
       const last = /[?&]page=(\d+)>; rel="last"/.exec(res.headers.get("Link") ?? "");
       n = res.ok ? (last ? Number(last[1]) : 1) : null;
-      if (n) store.set(`build:${rev}`, n);
+      if (n) store.set(`build:${myRev}`, n);
+    } catch { /* show the build code instead */ }
+  }
+  const when = new Date(build.dataset.built).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const $v = document.getElementById("version");
+  $v.textContent = `Version ${n ? `1.${n}` : myRev.slice(0, 7)} · went live ${when}`;
+  $v.title = `Build ${myRev}`;
+}
+
+// Browsers keep old copies of a page for a while. If a newer build is live, fetch it and reload,
+// but never while someone is typing or has a panel open. One automatic try per build, so a slow
+// deploy can't cause a loop; after that the footer offers a button.
+const busy = () => !!document.querySelector(".overlay")
+  || [...document.querySelectorAll("input:not([type=checkbox])")].some((i) => i.value || i === document.activeElement);
+async function getNewVersion() {
+  await fetch(location.pathname + location.search, { cache: "reload" });
+  location.reload();
+}
+async function checkVersion() {
+  const q = new URLSearchParams(location.search);
+  if (!myRev || q.has("code") || q.has("error")) return; // in the middle of a Spotify login
+  try {
+    const { rev } = await (await fetch("version.json", { cache: "no-store" })).json();
+    if (!rev || rev === myRev) return;
+    if (!busy() && sessionStorage.getItem("updatedTo") !== rev) {
+      sessionStorage.setItem("updatedTo", rev);
+      return await getNewVersion();
     }
-    const when = new Date(built).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const $v = document.getElementById("version");
-    $v.textContent = `Version ${n ? `1.${n}` : rev} · went live ${when}`;
-    $v.title = `Build ${rev}`;
-  } catch { /* leave "dev build" */ }
-})();
+    if (!document.getElementById("update")) {
+      $v.after(" · ", h("button", { id: "update", class: "linkish foot-link", type: "button", onclick: () => getNewVersion().catch(() => location.reload()) }, "Get the new version"));
+    }
+  } catch { /* offline: try again next time */ }
+}
+showVersion();
+checkVersion();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
 // ---------- router ----------
 

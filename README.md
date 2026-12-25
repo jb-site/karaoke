@@ -41,5 +41,5 @@ Free Supabase projects pause after a week with no use. Open the dashboard and cl
 Repo `jb-site/karaoke` (public). **Settings → Pages → Deploy from a branch → main / (root)**.
 
 ## Local testing
-`python3 -m http.server 8000` and open http://127.0.0.1:8000. Spotify login only works on the real URL
+`python3 -m http.server 8000` and open http://127.0.0.1:8000 (the few lines of text at the top are for GitHub Pages and don't show on the live site). Spotify login only works on the real URL
 unless you add `http://127.0.0.1:8000/` as a second redirect URI and change `REDIRECT_URI` in `config.js`.
