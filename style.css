@@ -640,7 +640,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .apple-tag { font-size: 0.8em; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted, #9a9ab0); white-space: nowrap; }
 .apple-tag.ok { background: rgba(61, 220, 132, 0.15); color: #3ddc84; }
 
-.song.sung .art, .song.sung .t-title, .song.sung .t-artist { opacity: 0.55; }
+.song.sung { opacity: 0.55; }
 .song.sung .num { color: #3ddc84; }
 .sung-btn { background: none; border: 1px solid var(--line); color: var(--muted, #9a9ab0); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; flex: none; font-size: 0.9em; }
 .sung-btn:hover { border-color: #3ddc84; color: #3ddc84; }
@@ -671,8 +671,19 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .score-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 0 16px rgba(255, 176, 32, 0.55); }
 .score-pill:focus-visible, .score-btn:focus-visible, .sung-by:focus-visible, .b-song:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
 @media (max-width: 560px) { .score-btns { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.party-page > .rate-card, .party-page > .board-card { margin: 0 0 20px; }
-.party-page > .rate-card { border-color: rgba(255, 176, 32, 0.5); padding: 16px 18px; }
+.tabs { display: flex; gap: 26px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
+.tabs[hidden], .party-grid[hidden] { display: none; }
+.tab {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 2px; margin-bottom: -1px; cursor: pointer;
+  border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 17px; font-weight: 600;
+}
+.tab:hover { color: var(--text); }
+.tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+.tab-count { min-width: 22px; padding: 1px 7px; border-radius: 99px; background: rgba(255, 176, 32, 0.16); color: var(--accent); font-size: 13px; text-align: center; }
+.tab-count[hidden] { display: none; }
+.scores-col { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.party-page .rate-card { border-color: rgba(255, 176, 32, 0.5); padding: 16px 18px; }
 .rate-card[hidden] { display: none; }
 .rate-head { margin-bottom: 14px; }
 .rate-card.done .rate-head { margin-bottom: 0; }
@@ -699,5 +710,3 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .board .b-score { font-family: var(--sign); font-size: 22px; color: var(--glow); }
 .board .first .b-score { font-size: 28px; text-shadow: 0 0 12px var(--accent); }
 .board-empty { margin: 12px 0 0; }
-.party-page > .board-card { max-width: 620px; }
-@media (max-width: 560px) { .song.sung .num { display: none; } }

@@ -942,9 +942,6 @@ async function viewParty(partyId) {
     $guests.hidden = openPanel !== "guests";
     sharePanel.hidden = openPanel !== "share";
     $applePanel.hidden = openPanel !== "apple";
-    $board.hidden = openPanel !== "scores";
-    $boardBtn.setAttribute("aria-expanded", String(openPanel === "scores"));
-    $boardBtn.classList.toggle("on", openPanel === "scores");
     $appleBtn.setAttribute("aria-expanded", String(openPanel === "apple"));
     $appleBtn.classList.toggle("on", openPanel === "apple");
     if (openPanel === "apple") appleInfo();
@@ -955,9 +952,26 @@ async function viewParty(partyId) {
   };
   const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Singers");
   const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Share");
-  // Shows up once the first song has been sung.
-  const $boardBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", hidden: true, onclick: () => togglePanel("scores") }, "Scoreboard");
-  const $board = h("section", { class: "card board-card", hidden: true });
+  // Songs | Scores. The page always opens on Songs, and the tabs only appear once a song
+  // has been sung, so scoring never gets in the way of finding songs.
+  let tab = "songs";
+  const $toScore = h("span", { class: "tab-count", hidden: true });
+  const tabs = [["songs", "Songs"], ["scores", "Scores"]].map(([v, label]) =>
+    h("button", { class: "tab", type: "button", "data-v": v, onclick: () => { tab = v; renderTabs(); } }, label, v === "scores" ? $toScore : null));
+  const $tabs = h("nav", { class: "tabs", "aria-label": "Party pages", hidden: true }, tabs);
+  function renderTabs() {
+    const any = songs.some((s) => s.played_at);
+    if (!any) tab = "songs";
+    $tabs.hidden = !any;
+    for (const b of tabs) {
+      b.classList.toggle("on", b.dataset.v === tab);
+      b.setAttribute("aria-current", b.dataset.v === tab ? "page" : "false");
+    }
+    $songsPage.hidden = tab !== "songs";
+    $scoresPage.hidden = tab !== "scores";
+  }
+  const $board = h("section", { class: "card board-card" });
+  const $sungList = h("ol", { class: "songs" });
   const $rate = h("section", { class: "card rate-card", hidden: true, "aria-label": "Score the last song" });
   const partyTop = h("section", { class: "party-top" },
     $collage,
@@ -965,7 +979,6 @@ async function viewParty(partyId) {
       h("h1", { class: "party-name", text: party.name }),
       $count),
     h("div", { class: "row wrap pt-actions" },
-      $boardBtn,
       $guestsBtn,
       $inviteBtn,
       h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette() }, "Song roulette"),
@@ -1374,8 +1387,11 @@ async function viewParty(partyId) {
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
     $list, $deleted);
 
-  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $board, $guests, sharePanel, $applePanel, $rate,
-    h("div", { class: "party-grid" }, addCard, listCard)));
+  const $songsPage = h("div", { class: "party-grid" }, addCard, listCard);
+  const $scoresPage = h("div", { class: "party-grid", hidden: true },
+    h("div", { class: "scores-col" }, $rate, h("section", { class: "card list-card" }, h("h2", { text: "Sung so far" }), $sungList)),
+    $board);
+  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel, $tabs, $songsPage, $scoresPage));
 
   // --- behaviour ---
 
@@ -1534,10 +1550,7 @@ async function viewParty(partyId) {
       if (seq === searchSeq) $results.replaceChildren(h("p", { class: "muted small", text: "Search isn't working right now. Try again in a moment." }));
     }
   }, 300);
-  $search.addEventListener("input", () => {
-    runSearch($search.value.trim());
-    if (!$search.value.trim()) renderRate(); // one may have been waiting for the search to finish
-  });
+  $search.addEventListener("input", () => runSearch($search.value.trim()));
 
   async function addSong(track, btn) {
     if (isOwner() && !$addAsNew.hidden && !addAs) { $addAsNew.focus(); return toast("Type their name first"); }
@@ -1656,7 +1669,7 @@ async function viewParty(partyId) {
       }, String(i + 1))));
   }
 
-  // The latest song this guest hasn't scored, right at the top so it's one tap.
+  // The latest song this guest hasn't scored, at the top of the Scores tab so it's one tap.
   const skipKey = () => `score-skip:${partyId}:${me?.id}`;
   let thanks = null; // { id, timer }: just scored, stays up a moment before the next one
   function renderRate() {
@@ -1665,11 +1678,13 @@ async function viewParty(partyId) {
     const next = !me || !amGuest() ? [] : songs
       .filter((s) => canScore(s) && myScore(s) == null && new Date(s.played_at) > recent && !skipped.includes(s.id))
       .sort((a, b) => b.played_at.localeCompare(a.played_at));
+    // A quiet count on the tab is the only nudge on the Songs page.
+    $toScore.hidden = !next.length;
+    $toScore.textContent = String(next.length);
+    $toScore.setAttribute("aria-label", `${next.length} to score`);
     const done = thanks && songs.find((s) => s.id === thanks.id && canScore(s) && myScore(s) != null);
     const song = done || next[0];
     if (!song) { $rate.hidden = true; return; }
-    // Don't push the page down while someone is picking from search results.
-    if ($rate.hidden && $search.value.trim()) return;
     const { avg, count } = scoreOf(song);
     $rate.hidden = false;
     $rate.classList.toggle("done", !!done);
@@ -1783,8 +1798,12 @@ async function viewParty(partyId) {
   let boardTab = "singers";
   function renderBoard() {
     const sung = songs.filter((s) => s.played_at);
-    $boardBtn.hidden = !sung.length;
-    if (!sung.length && openPanel === "scores") togglePanel("scores");
+    $sungList.replaceChildren(...[...sung].sort((a, b) => b.played_at.localeCompare(a.played_at)).map((s) =>
+      h("li", { class: "song" }, playCover(s),
+        h("div", { class: "track-text" },
+          h("div", { class: "t-title", text: s.title }),
+          h("div", { class: "t-artist", text: s.artist }),
+          sungLine(s)))));
     const scored = sung.map((s) => ({ s, ...scoreOf(s) })).filter((x) => x.count && knownSingers(x.s).length);
     let rows;
     if (boardTab === "singers") {
@@ -1881,11 +1900,10 @@ async function viewParty(partyId) {
           appleUrlOf(s)
             ? h("a", { class: "t-title t-link", href: appleUrlOf(s), target: "_blank", rel: "noopener", title: "Open in Apple Music", text: s.title })
             : h("div", { class: "t-title", text: s.title }),
-          // Once sung, the singer has a line of their own, so only name the adder if it was someone else.
-          h("div", { class: "t-artist" }, s.artist, ...(!s.played_at ? [" · ", nameTag(s.requested_by, false)]
-            : s.requested_by === APPLE_ADDED || knownSingers(s).some((n) => sameName(n, s.requested_by)) ? []
-            : [" · added by ", nameTag(s.requested_by, false)])),
-          s.played_at ? sungLine(s) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
+          // Once we know who sang it, that's the name to show.
+          h("div", { class: "t-artist" }, s.artist, " · ",
+            ...(s.played_at && knownSingers(s).length ? nameTags(knownSingers(s), false) : [nameTag(s.requested_by, false)])),
+          s.requested_by === APPLE_ADDED && !(s.played_at && knownSingers(s).length) ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
@@ -1960,6 +1978,7 @@ async function viewParty(partyId) {
       $syncBtn.textContent = party.spotify_playlist_id ? "Update Spotify playlist" : "Create Spotify playlist";
     }
     renderResults();
+    renderTabs();
     renderRate();
     renderBoard();
     redrawSheet?.();
