@@ -550,11 +550,11 @@ export const shuffle = (arr) => {
   return a;
 };
 
-const notOnList = (songs) => IDEAS.filter((idea) => !songs.some((s) => sameSong(s, idea)));
+const notOnList = (songs, from = IDEAS) => from.filter((idea) => !songs.some((s) => sameSong(s, idea)));
 
-// Random ideas for one vibe, leaving out songs already on the list.
-export function byVibe(vibe, songs, n = 8) {
-  return shuffle(notOnList(songs).filter((i) => i.vibes.includes(vibe))).slice(0, n).map((idea) => ({ idea }));
+// Random ideas for one vibe, leaving out songs already on the list. Kids' parties pass their own list.
+export function byVibe(vibe, songs, n = 8, from = IDEAS) {
+  return shuffle(notOnList(songs, from).filter((i) => i.vibes.includes(vibe))).slice(0, n).map((idea) => ({ idea }));
 }
 
 // Ideas like the songs on the list: shared vibes, same decade, same artist.
