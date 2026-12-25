@@ -520,7 +520,7 @@ async function viewWhoAreYou() {
   const grid = (list) => h("div", { class: "people-grid" }, list.map((p) => h("button", {
     class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
   }, avatar(p, "lg"), h("span", { class: "person-name", text: p.name }))));
-  $app.replaceChildren(neonHero(), h("section", { class: "card narrow who neon-card" },
+  $app.replaceChildren(neonHero(), pid ? "" : sideSwitch(false), h("section", { class: "card narrow who neon-card" },
     h("h2", { class: "big", text: "Who are you?" }),
     sorted.length ? h("p", { class: "muted", text: "Tap your name." }) : null,
     here.length ? h("p", { class: "label who-group", text: "On the guest list" }) : null,
@@ -528,7 +528,7 @@ async function viewWhoAreYou() {
     here.length && rest.length ? h("details", { class: "who-more" }, h("summary", { text: "Someone else" }), grid(rest))
       : rest.length ? grid(rest) : null,
     h("label", { class: "label", text: sorted.length ? "New here? Add your name" : "Your name" }),
-    form), kidsDoor());
+    form));
   if (!sorted.length) input.focus();
 }
 
@@ -789,8 +789,21 @@ const neonHero = () => h("section", { class: "neon-hero" },
   h("h1", { class: "neon-title", text: "KARAOKE" }),
   h("p", { class: "neon-tag", text: "Shared playlists for karaoke night" }));
 
-// The way in for kids: their own front page, which only has kids' parties.
-const kidsDoor = () => h("p", { class: "kids-door" }, h("a", { href: "./?kids", text: "Kids' karaoke →" }));
+// The very front: adults or kids? Adults come first, as most people are.
+function viewChoice() {
+  document.body.classList.add("landing");
+  document.title = "Karaoke Night";
+  const side = (href, icon, label, note, cls) => h("a", { class: `side-tile ${cls}`, href },
+    h("span", { class: "side-icon", "aria-hidden": "true", text: icon }), h("strong", { text: label }), h("small", { text: note }));
+  $app.replaceChildren(neonHero(), h("nav", { class: "narrow side-tiles", "aria-label": "Adults or kids" },
+    side("./?adults", "🎤", "Adults", "All songs", "adults"),
+    side("./?kids", "🧸", "Kids", "No explicit songs", "kids")));
+}
+
+// On both front pages, to swap sides.
+const sideSwitch = (kids) => h("nav", { class: "side-switch", "aria-label": "Adults or kids" },
+  h("a", { href: "./?adults", class: kids ? "" : "on", "aria-current": kids ? null : "page", text: "Adults" }),
+  h("a", { href: "./?kids", class: kids ? "on" : "", "aria-current": kids ? "page" : null, text: "Kids" }));
 
 function viewLanding() {
   onPeopleChange = () => {};
@@ -819,9 +832,9 @@ function viewLanding() {
   const $archived = h("div");
   $app.replaceChildren(
     neonHero(),
+    sideSwitch(false),
     $parties,
     h("section", { class: "card narrow new-party" }, h("h2", { class: "big", text: "Start a new party" }), form),
-    kidsDoor(),
     $archived);
   renderPartyList($parties, $archived);
 }
@@ -2216,7 +2229,8 @@ async function route() {
   document.body.classList.toggle("kids", kidsMode);
   document.querySelector(".brand").href = kidsMode ? "./?kids" : "./";
   if (kidsMode) return !me ? kidsUI.who(p) : p ? kidsUI.party(p) : kidsUI.landing();
-  if (!me) return viewWhoAreYou();
+  // Signed out at the plain address: ask which side first. A party link already says.
+  if (!me) return p || q.has("adults") ? viewWhoAreYou() : viewChoice();
   return p ? viewParty(p) : viewLanding();
 }
 
@@ -2238,7 +2252,7 @@ const kidsUI = kidsViews({
     if (!error) await joinParty(partyId, name);
     return error;
   },
-  joinParty,
+  joinParty, sideSwitch,
   isOwnerName: (n) => key(n) === key(OWNER),
   me: () => me,
   people: () => people,
