@@ -1897,7 +1897,7 @@ async function viewParty(partyId) {
     const top = rows.filter((r) => r.place === 1);
     const names = top.map((r) => r.name);
     return h("div", { class: "best" },
-      h("p", { class: "best-label", text: label }), picture(top[0]),
+      h("p", { class: "best-label", text: label }), h("div", { class: "best-pics" }, top.slice(0, 3).map(picture)),
       h("div", { class: "best-name", text: names.length > 3 ? `${names.length} tied` : names.join(" & ") }),
       top.length === 1 && detail(top[0]) ? h("div", { class: "muted small", text: detail(top[0]) }) : null,
       h("div", { class: "best-score", text: faceScore(top[0].avg) }));
