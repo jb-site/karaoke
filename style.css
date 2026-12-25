@@ -652,7 +652,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .apple-tag { font-size: 0.8em; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--muted, #9a9ab0); white-space: nowrap; }
 .apple-tag.ok { background: rgba(61, 220, 132, 0.15); color: #3ddc84; }
 
-.song.sung { opacity: 0.55; }
+.song.sung .num, .song.sung .art, .song.sung .t-title, .song.sung .t-artist, .song.sung .sung-btn, .song.sung .remove { opacity: 0.55; }
 .song.sung .num { color: #3ddc84; }
 .sung-btn { background: none; border: 1px solid var(--line); color: var(--muted, #9a9ab0); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; flex: none; font-size: 0.9em; }
 .sung-btn:hover { border-color: #3ddc84; color: #3ddc84; }
@@ -716,7 +716,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .song-sheet { width: min(460px, 100%); }
 .sheet-song { margin: 10px 0 14px; }
 .sheet-singers { line-height: 1.6; }
-.sheet-result { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; }
+.sheet-result { margin-top: 10px; }
 .big-score { font-family: var(--sign); font-size: 52px; line-height: 1.1; color: var(--glow); text-shadow: 0 0 14px var(--accent); }
 .song-sheet .score-btns { margin: 8px 0 14px; }
 .song-sheet .label { margin-top: 16px; }
@@ -734,12 +734,29 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .b-row { cursor: pointer; }
 .b-row:hover td, .b-row.open td { background: rgba(255, 255, 255, 0.04); }
 .b-score { padding: 4px 0; border: 0; background: none; font-family: var(--sign); font-size: 21px; color: var(--glow); cursor: pointer; white-space: nowrap; }
-.board .b-spread td { border-top: 0; padding: 4px 4px 14px; background: rgba(255, 255, 255, 0.04); }
-.spread { display: grid; gap: 6px; }
-.spread-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 24px; gap: 10px; align-items: center; font-size: 14px; }
-.spread-track { height: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
-.spread-bar { display: block; height: 100%; border-radius: 99px; background: var(--c); }
-.spread-n { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.board .b-spread td { border-top: 0; padding: 10px 4px 16px; background: rgba(255, 255, 255, 0.04); }
+/* The equaliser. Bars are solid blocks cut into segments by a mask. */
+.eq { --seg: 3px; --gap: 1px; --w: 5px; display: inline-flex; align-items: flex-end; gap: 2px; flex: none; }
+.eq-col { display: inline-flex; flex-direction: column; align-items: center; }
+.eq-bar {
+  --step: calc(var(--seg) + var(--gap));
+  display: block; width: var(--w); height: calc(var(--steps) * var(--step));
+  background: linear-gradient(to top, var(--c) calc(var(--lit) * var(--step)), rgba(255, 255, 255, 0.11) 0);
+  -webkit-mask: repeating-linear-gradient(to top, #000 0 var(--seg), transparent var(--seg) var(--step));
+  mask: repeating-linear-gradient(to top, #000 0 var(--seg), transparent var(--seg) var(--step));
+}
+.eq-big { --seg: 7px; --gap: 3px; --w: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 380px; margin: 0 auto; }
+.eq-big .eq-col { display: flex; width: 100%; gap: 5px; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 45%, transparent)); }
+.eq-n { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.eq-word { font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--c) 70%, #fff); }
+.b-spread .eq-bar { animation: eq-rise 0.5s ease-out backwards; animation-delay: calc(var(--i) * 60ms); }
+@keyframes eq-rise { from { clip-path: inset(100% 0 0 0); } 70% { clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { .b-spread .eq-bar { animation: none; } }
+.score-pill.done, .b-score, .best-score { display: inline-flex; align-items: center; gap: 8px; }
+.sheet-avg { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.song .score-btns { flex-basis: 100%; }
+.song:has(.score-btns) { flex-wrap: wrap; }
+.best-score { justify-content: center; }
 .bests { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0 18px; }
 .best { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 14px 8px; border-radius: 16px; text-align: center; background: rgba(255, 176, 32, 0.07); }
 .best-label { margin: 0 0 8px; font-family: var(--sign); font-size: clamp(14px, 4vw, 17px); color: var(--glow); text-shadow: 0 0 10px var(--accent); }

@@ -1722,8 +1722,17 @@ async function viewParty(partyId) {
     return { count: got.length, spread, avg: got.length ? got.reduce((t, x) => t + x.score, 0) / got.length : null };
   }
   const showScore = (n) => (n === 5 ? "5" : n.toFixed(1));
-  // An average as its face and number, so it reads without knowing the scale.
-  const faceScore = (n) => `${ratingOf(n)[0]} ${showScore(n)}`;
+  // Everyone's scores as a sound equaliser: a column per rating, Ouch to Legend, lit by how many gave it.
+  // The most popular rating is always full height, so every singer and song gets its own shape.
+  function equaliser(spread, steps, labels = false) {
+    const most = Math.max(...spread, 1);
+    return h("span", { class: `eq ${labels ? "eq-big" : ""}`, style: `--steps:${steps}`, "aria-hidden": labels ? null : "true" },
+      RATINGS.map(([, word, color], i) => h("span", { class: "eq-col", style: `--c:${color};--lit:${spread[i] ? Math.max(1, Math.round((steps * spread[i]) / most)) : 0};--i:${i}` },
+        labels ? h("span", { class: "eq-n", text: String(spread[i]) }) : null,
+        h("span", { class: "eq-bar", "aria-hidden": "true" }),
+        labels ? h("span", { class: "eq-word", text: word }) : null)));
+  }
+  const meter = ({ avg, spread }) => [equaliser(spread, 5), h("span", { text: showScore(avg) })];
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // Scores stay hidden from a guest until they've given theirs, so nobody just copies.
   const canSeeScore = (s) => !canScore(s) || myScore(s) != null;
@@ -1775,7 +1784,7 @@ async function viewParty(partyId) {
         h("div", { class: "track-text" },
           h("h2", done ? { style: `color:${color}`, text: `${word}!` } : { text: "How was that?" }),
           h("div", { class: "rate-song" }, ...(done
-            ? [count === 1 ? `First score for ${song.title}` : `${song.title} is on ${faceScore(avg)} from ${plural(count, "score")}`]
+            ? [count === 1 ? `First score for ${song.title}` : `${song.title} is on ${showScore(avg)} from ${plural(count, "score")}`]
             : [...nameTags(knownSingers(song), false), ` · ${song.title}`]))),
         done ? null : h("button", { class: "linkish quiet", type: "button", onclick: () => {
           store.set(skipKey(), [...skipped, song.id]);
@@ -1857,14 +1866,14 @@ async function viewParty(partyId) {
         if (typing) $other.focus();
         return;
       }
-      const { avg, count } = scoreOf(song);
+      const { avg, count, spread } = scoreOf(song);
       const mine = myScore(song);
       $body.replaceChildren(...head,
         h("div", { class: "sheet-singers" }, singers.length ? ["Sung by ", ...nameTags(singers)] : "We don't know who sang this.", " ",
           h("button", { class: "linkish quiet", type: "button", onclick: () => { editing = true; draw(); } }, singers.length ? "Change" : "Say who")),
         canSeeScore(song) && singers.length ? h("div", { class: "sheet-result" },
           avg == null ? h("span", { class: "muted", text: "No scores yet" })
-            : [h("span", { class: "sb-face", "aria-hidden": "true", text: ratingOf(avg)[0] }), h("span", { class: "big-score", text: showScore(avg) }), h("span", { class: "muted small", text: `out of 5, from ${plural(count, "score")}` })]) : "",
+            : [h("div", { class: "sheet-avg" }, h("span", { class: "big-score", text: showScore(avg) }), h("span", { class: "muted small", text: `out of 5, from ${plural(count, "score")}` })), equaliser(spread, 8, true)]) : "",
         canScore(song) ? h("p", { class: "label", text: mine == null ? "How was it?" : "Your score" }) : "",
         canScore(song) ? scoreButtons(song, (n) => saveScore(song, n)) : "",
         canScore(song) && mine != null ? h("button", { class: "linkish quiet sheet-clear", type: "button", onclick: () => saveScore(song, null) }, "Remove my score") : "",
@@ -1885,13 +1894,6 @@ async function viewParty(partyId) {
     rows.forEach((r) => { r.place = 1 + rows.filter((x) => shown(x) > shown(r)).length; });
     return rows;
   };
-  function spreadBars(r) {
-    const most = Math.max(...r.spread);
-    return h("div", { class: "spread" }, RATINGS.map(([face, word, color], i) => h("div", { class: "spread-row", style: `--c:${color}` },
-      h("span", { class: "spread-label" }, h("span", { "aria-hidden": "true", text: face }), ` ${word}`),
-      h("span", { class: "spread-track", "aria-hidden": "true" }, h("span", { class: "spread-bar", style: `width:${(100 * r.spread[i]) / most}%` })),
-      h("span", { class: "spread-n", text: String(r.spread[i]) }))).reverse());
-  }
   // The night's winners. Level scores share the title.
   function bestTile(label, rows, picture, detail) {
     const top = rows.filter((r) => r.place === 1);
@@ -1900,7 +1902,7 @@ async function viewParty(partyId) {
       h("p", { class: "best-label", text: label }), h("div", { class: "best-pics" }, top.slice(0, 3).map(picture)),
       h("div", { class: "best-name", text: names.length > 3 ? `${names.length} tied` : names.join(" & ") }),
       top.length === 1 && detail(top[0]) ? h("div", { class: "muted small", text: detail(top[0]) }) : null,
-      h("div", { class: "best-score", text: faceScore(top[0].avg) }));
+      h("div", { class: "best-score" }, ...meter(top[0])));
   }
   function renderBoard() {
     const sung = songs.filter((s) => s.played_at);
@@ -1909,7 +1911,8 @@ async function viewParty(partyId) {
         h("div", { class: "track-text" },
           h("div", { class: "t-title", text: s.title }),
           h("div", { class: "t-artist", text: s.artist }),
-          sungLine(s)))));
+          sungLine(s)),
+        inlineScore(s))));
     const scored = sung.map((s) => ({ s, ...scoreOf(s) })).filter((x) => x.count && knownSingers(x.s).length);
     // A singer's score is the average of their songs, so each song counts the same. Duets count for everyone who sang.
     const by = new Map();
@@ -1946,25 +1949,34 @@ async function viewParty(partyId) {
                 h("td", { class: "b-place", text: String(r.place) }), h("td", {}, what(r)),
                 h("td", { class: "b-n muted", text: String(singersTab ? r.songs : r.count) }),
                 h("td", { class: "b-n" }, h("button", { class: "b-score", type: "button", "aria-expanded": String(open),
-                  "aria-label": `${r.name}: ${showScore(r.avg)} out of 5. Show the spread of scores` }, faceScore(r.avg)))),
-              open ? h("tr", { class: "b-spread" }, h("td", { colspan: "4" }, spreadBars(r))) : null,
+                  "aria-label": `${r.name}: ${showScore(r.avg)} out of 5. Show the spread of scores` }, ...meter(r)))),
+              open ? h("tr", { class: "b-spread" }, h("td", { colspan: "4" }, equaliser(r.spread, 10, true))) : null,
             ];
           }).filter(Boolean))),
       ]));
   }
 
-  // Under a sung song: its score (or the button to give one) and who sang it.
+  // Under a sung song, on either tab: the button to score it, or its score, and who sang it.
+  let scoringId = null; // the song whose faces are open in the list
+  function scorePill(s) {
+    if (!knownSingers(s).length) return h("button", { class: "score-pill", type: "button", onclick: () => openSong(s.id, { editing: true }) }, "Who sang it?");
+    const got = scoreOf(s);
+    if (canScore(s) && myScore(s) == null) {
+      return h("button", { class: "score-pill", type: "button", "aria-label": `Score ${s.title}`, "aria-expanded": String(scoringId === s.id),
+        onclick: () => { scoringId = scoringId === s.id ? null : s.id; renderList(); } }, "Score");
+    }
+    return got.avg == null ? null : h("button", { class: "score-pill done", type: "button", onclick: () => openSong(s.id),
+      "aria-label": `${s.title} scored ${showScore(got.avg)}. See more` }, ...meter(got));
+  }
+  const inlineScore = (s) => (scoringId === s.id && canScore(s) && myScore(s) == null ? scoreButtons(s, (n) => {
+    scoringId = null;
+    toast(`${RATINGS[n - 1][1]}! ${RATINGS[n - 1][0]}`);
+    saveScore(s, n);
+  }) : null);
   function sungLine(s) {
     const singers = knownSingers(s);
-    if (!singers.length) {
-      return h("div", { class: "sung-line" }, h("button", { class: "score-pill", type: "button", onclick: () => openSong(s.id, { editing: true }) }, "Who sang it?"));
-    }
-    const { avg } = scoreOf(s);
-    const todo = canScore(s) && myScore(s) == null;
-    return h("div", { class: "sung-line" },
-      todo || avg != null ? h("button", { class: `score-pill ${todo ? "" : "done"}`, type: "button", onclick: () => openSong(s.id),
-        "aria-label": todo ? `Score ${s.title}` : `${s.title} scored ${showScore(avg)}. See more` }, todo ? "Score" : faceScore(avg)) : null,
-      h("button", { class: "sung-by", type: "button", title: "Change who sang it", "aria-label": `Sung by ${joinNames(singers)}. Change who sang ${s.title}`,
+    return h("div", { class: "sung-line" }, scorePill(s),
+      !singers.length ? null : h("button", { class: "sung-by", type: "button", title: "Change who sang it", "aria-label": `Sung by ${joinNames(singers)}. Change who sang ${s.title}`,
         onclick: () => openSong(s.id, { editing: true }) }, h("span", {}, "Sung by ", ...nameTags(singers, false)), h("span", { class: "pencil", "aria-hidden": "true" }, "✎")));
   }
 
@@ -2017,7 +2029,7 @@ async function viewParty(partyId) {
           // Once we know who sang it, that's the name to show.
           h("div", { class: "t-artist" }, s.artist, " · ",
             ...(s.played_at && knownSingers(s).length ? nameTags(knownSingers(s), false) : [nameTag(s.requested_by, false)])),
-          s.requested_by === APPLE_ADDED && !(s.played_at && knownSingers(s).length) ? adderPicker(s) : null),
+          s.played_at ? h("div", { class: "sung-line" }, scorePill(s)) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
@@ -2027,7 +2039,8 @@ async function viewParty(partyId) {
         canDelete(s) ? h("button", {
           class: `remove ${armed === s.id ? "armed" : ""}`, "aria-label": `Delete ${s.title}`,
           title: "Delete", onclick: () => removeSong(s),
-        }, "✕") : null);
+        }, "✕") : null,
+        inlineScore(s));
     };
 
     const deletedRow = (s) => h("li", { class: "song deleted" },
