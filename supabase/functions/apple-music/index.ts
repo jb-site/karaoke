@@ -220,7 +220,10 @@ const artUrl = (a: Record<string, unknown>) => {
 };
 
 // Pull in songs that are in the Apple playlist but not in the app (added on the iPad).
-async function pullNew(party: string, playlistId: string, ut: string) {
+// At a kids' party, explicit ones go straight to the Deleted section: guests never see them,
+// and the host is told they're still in the Apple playlist (Apple won't let us remove them).
+const FILTERED = "Explicit filter";
+async function pullNew(party: string, playlistId: string, ut: string, kids: boolean) {
   const [inApple, known] = await Promise.all([playlistCatalogIds(playlistId, ut), knownCounts(party, playlistId)]);
   const seen = new Map<string, number>();
   const extra: string[] = [];
@@ -236,10 +239,11 @@ async function pullNew(party: string, playlistId: string, ut: string) {
   const info = await catalogSongs([...new Set(extra)]);
   let added = 0;
   for (const id of new Set(extra)) {
+    const blocked = kids && info.get(id)?.contentRating === "explicit";
     const existing = byTrack.get(`am:${id}`);
     if (existing) {
       // Someone deleted it in the app, then it was added again in Apple Music: bring it back.
-      if (existing.deleted_at) {
+      if (existing.deleted_at && !blocked) {
         await db.from("songs").update({ deleted_at: null, deleted_by: null }).eq("id", existing.id);
         added++;
       }
@@ -252,8 +256,9 @@ async function pullNew(party: string, playlistId: string, ut: string) {
       title: cap(a.name, 300) ?? "Unknown song", artist: cap(a.artistName, 300) ?? "Unknown artist",
       album: cap(a.albumName, 300), year: cap(a.releaseDate, 4), image: artUrl(a),
       requested_by: IMPORT_NAME, singers: ["Anyone"],
+      ...(blocked ? { deleted_at: new Date().toISOString(), deleted_by: FILTERED } : {}),
     });
-    if (!error) added++;
+    if (!error && !blocked) added++;
   }
   // Only once they're in the list: if Apple or the database fails above, the next sync tries again.
   await remember(party, playlistId, extra);
@@ -349,7 +354,7 @@ Deno.serve(async (req) => {
     }
 
     if (typeof partyId !== "string" || !/^[a-z0-9]{1,16}$/.test(partyId)) return json({ error: "Bad party" }, 400);
-    const { data: party } = await db.from("parties").select("id, name, apple_playlist_id, apple_synced_at, apple_tracking_until, apple_recent_snapshot").eq("id", partyId).maybeSingle();
+    const { data: party } = await db.from("parties").select("id, name, kids, apple_playlist_id, apple_synced_at, apple_tracking_until, apple_recent_snapshot").eq("id", partyId).maybeSingle();
     if (!party) return json({ error: "No such party" }, 404);
 
     if (action === "connect") {
@@ -428,13 +433,13 @@ Deno.serve(async (req) => {
         songs.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
         const ids = songs.map((s) => catalogIdOf(s.track_id)).filter((id): id is string => !!id);
         // Before leaving the old playlist, keep anything added to it on the iPad.
-        if (playlistId) pulled = await pullNew(partyId, playlistId, ut).catch(() => 0);
+        if (playlistId) pulled = await pullNew(partyId, playlistId, ut, party.kids).catch(() => 0);
         const pl = await newPlaylist(party, ids, ut);
         playlistId = pl.id;
         pushed = ids.length;
         if (pulled) pushed += await pushNew(partyId, playlistId, ut);
       } else {
-        pulled = await pullNew(partyId, playlistId, ut);
+        pulled = await pullNew(partyId, playlistId, ut, party.kids);
         pushed = await pushNew(partyId, playlistId, ut);
       }
       let sung = 0;

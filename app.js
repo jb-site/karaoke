@@ -2,6 +2,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
 import { VIBES, LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
+import { KIDS_VIBES, KIDS_IDEAS, kidsViews } from "./kids.js";
 
 // ---------- helpers ----------
 
@@ -267,11 +268,11 @@ function renderMe() {
   if ($foot) $foot.replaceChildren(...(isOwner() ? [" · ", h("button", { class: "linkish foot-link", type: "button", onclick: openPeopleManager }, "Manage users")] : []));
   if (!$me) return;
   if (!me) { $me.replaceChildren(); return; }
-  $me.replaceChildren(h("button", { class: "me-btn", type: "button", style: `--pc:${me.color}`, "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
+  $me.replaceChildren(...[h("button", { class: "me-btn", type: "button", style: `--pc:${me.color}`, "aria-label": `Signed in as ${me.name}. Change avatar or switch person`, onclick: () => openProfile() },
     avatar(me, "sm"), h("span", { class: "me-name", style: `--pc:${me.color}`, text: me.name }),
     isOwner() ? h("span", { class: "owner-badge", text: "owner" }) : null),
     isOwner() ? h("button", { class: "switch-btn", type: "button", title: "Manage users", "aria-label": "Manage users", onclick: openPeopleManager }, "⚙ Manage") : null,
-    h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch"));
+    h("button", { class: "switch-btn", type: "button", title: "Switch user", "aria-label": "Switch user", onclick: switchUser }, "⇄ Switch")].filter(Boolean));
 }
 
 // Change avatar and colour, or switch to someone else.
@@ -525,7 +526,7 @@ async function viewWhoAreYou() {
     here.length && rest.length ? h("details", { class: "who-more" }, h("summary", { text: "Someone else" }), grid(rest))
       : rest.length ? grid(rest) : null,
     h("label", { class: "label", text: sorted.length ? "New here? Add your name" : "Your name" }),
-    form));
+    form), kidsDoor());
   if (!sorted.length) input.focus();
 }
 
@@ -533,10 +534,12 @@ async function viewWhoAreYou() {
 // Guests search Apple Music, so every song can be played (and sung) there.
 // Each song is also matched to Spotify, so the Spotify playlist keeps working.
 
-async function searchApple(q) {
-  const { data, error } = await db.functions.invoke("apple-search", { body: { q } });
+// clean = leave out explicit songs, and cleaned-up versions of them (kids' parties).
+async function searchApple(q, clean = false) {
+  const { data, error } = await db.functions.invoke("apple-search", { body: clean ? { q, clean } : { q } });
   if (error) throw error;
-  return data.tracks ?? [];
+  const tracks = data.tracks ?? [];
+  return clean ? tracks.filter((t) => !t.explicit) : tracks;
 }
 
 async function searchSpotify(q) {
@@ -568,17 +571,33 @@ async function matchSpotify(track) {
 const spotifyIdOf = (s) => s.spotify_id || (/^[A-Za-z0-9]{22}$/.test(s.track_id) ? s.track_id : null);
 const appleUrlOf = (s) => (s.track_id?.startsWith("am:") ? `https://music.apple.com/gb/song/${s.track_id.slice(3)}` : null);
 
+const VARIANT = /\b(live|remix|mix|instrumental|karaoke|demo|sing-along|acoustic|backing|reprise|extended|relift)\b/i;
+
 // Find an idea from ideas.js in the Apple catalogue. Remembered, so each song is looked up once.
-async function findIdea(idea) {
-  const key = `idea:${norm(idea.title + idea.artist)}`;
+async function findIdea(idea, clean = false) {
+  const key = `${clean ? "kids-idea" : "idea"}:${norm(idea.title + idea.artist)}`;
   const hit = store.get(key);
   if (hit && hit.at > Date.now() - 30 * 864e5) return hit.track;
   const artist = mainArtist(idea.artist);
-  const r = await searchApple(`${cleanTitle(idea.title)} ${artist}`);
-  const track = r.find((x) => norm(x.artist).includes(norm(artist)) && norm(cleanTitle(x.title)) === norm(cleanTitle(idea.title)))
-    ?? r.find((x) => norm(x.artist).includes(norm(artist))) ?? null;
+  const r = await searchApple(`${cleanTitle(idea.title)} ${artist}`, clean);
+  const same = r.filter((x) => norm(x.artist).includes(norm(artist)) && norm(cleanTitle(x.title)) === norm(cleanTitle(idea.title)));
+  // The plain song first, then anything that isn't a remix, live recording and so on.
+  const track = same.find((x) => norm(x.title) === norm(idea.title)) ?? same.find((x) => !VARIANT.test(x.title)) ?? same[0]
+    // Near enough is fine for grown-ups. Kids only get the song we picked.
+    ?? (clean ? null : r.find((x) => norm(x.artist).includes(norm(artist)))) ?? null;
   if (track) store.set(key, { at: Date.now(), track });
   return track;
+}
+
+// Put a song on a party's list. Returns the database error, or null.
+async function insertSong(partyId, track, name) {
+  // Don't hold the guest up for long: an unmatched song gets another try when the playlist syncs.
+  const spotifyId = await Promise.race([matchSpotify(track), new Promise((r) => setTimeout(() => r(null), 4000))]);
+  const { error } = await db.from("songs").insert({
+    party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
+    album: track.album, year: track.year, image: track.image, requested_by: name, spotify_id: spotifyId,
+  });
+  return error;
 }
 
 // ---------- Spotify login for the host (PKCE, no secret needed) ----------
@@ -764,25 +783,31 @@ const neonHero = () => h("section", { class: "neon-hero" },
   h("h1", { class: "neon-title", text: "KARAOKE" }),
   h("p", { class: "neon-tag", text: "Shared playlists for karaoke night" }));
 
+// The way in for kids: their own front page, which only has kids' parties.
+const kidsDoor = () => h("p", { class: "kids-door" }, h("a", { href: "./?kids", text: "Kids' karaoke →" }));
+
 function viewLanding() {
   onPeopleChange = () => {};
   document.body.classList.add("landing");
   document.title = "Karaoke Night";
   const input = h("input", { class: "field", placeholder: "Party name, e.g. Christmas karaoke", "aria-label": "Party name", maxlength: "80", required: true });
+  const kidsBox = h("input", { type: "checkbox" });
+  const kidsRow = h("label", { class: "kids-check" }, kidsBox,
+    h("span", {}, "Kids' party", h("small", { text: "Hides explicit songs, with simpler screens" })));
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
   const form = h("form", {
     class: "stack",
     onsubmit: async (e) => {
       e.preventDefault();
       btn.disabled = true;
-      const { data, error } = await db.rpc("create_party", { p_name: input.value.trim() });
+      const { data, error } = await db.rpc("create_party", { p_name: input.value.trim(), p_kids: kidsBox.checked });
       btn.disabled = false;
       if (error || !data?.[0]) return toast("Couldn't create the party. Try again.");
       const { id, host_key } = data[0];
       store.set(`host:${id}`, host_key);
       location.assign(`./?p=${id}#host=${host_key}`);
     },
-  }, input, btn);
+  }, input, kidsRow, btn);
 
   const $parties = h("div");
   const $archived = h("div");
@@ -790,6 +815,7 @@ function viewLanding() {
     neonHero(),
     $parties,
     h("section", { class: "card narrow new-party" }, h("h2", { class: "big", text: "Start a new party" }), form),
+    kidsDoor(),
     $archived);
   renderPartyList($parties, $archived);
 }
@@ -806,10 +832,12 @@ const randomCovers = (imgs) => [...new Set(imgs.filter(Boolean))]
   .map((u) => [Math.random(), u]).sort((a, b) => a[0] - b[0]).slice(0, 4).map((x) => x[1]);
 
 async function renderPartyList($box, $archBox) {
-  const [{ data, error }, { data: covers }] = await Promise.all([
+  const [{ data, error }, { data: covers }, { data: kidsRows }] = await Promise.all([
     db.rpc("list_parties"),
     db.from("songs").select("party_id, image").is("deleted_at", null),
+    db.from("parties").select("id").eq("kids", true),
   ]);
+  const kidsIds = new Set((kidsRows ?? []).map((p) => p.id));
   const coversOf = new Map();
   for (const c of covers ?? []) {
     if (!coversOf.has(c.party_id)) coversOf.set(c.party_id, []);
@@ -833,7 +861,8 @@ async function renderPartyList($box, $archBox) {
     const meta = `${songs === 1 ? "1 song" : `${songs} songs`} · ${fmtDate(p.created_at)}`;
     const href = isOwner() ? `./?p=${p.id}#host=${p.host_key}` : `./?p=${p.id}`;
     const nameLink = h("a", { class: "p-name", href, text: p.name });
-    const main = h("div", { class: "track-text" }, nameLink, h("div", { class: "t-meta", text: meta }));
+    const main = h("div", { class: "track-text" }, nameLink,
+      h("div", { class: "t-meta" }, meta, kidsIds.has(p.id) ? h("span", { class: "kids-badge", text: "Kids" }) : null));
     const $row = h("div", { class: "party-row" }, montage(randomCovers(coversOf.get(p.id) ?? []), "sm"), main);
 
     function startRename() {
@@ -900,7 +929,7 @@ async function viewParty(partyId) {
   }
 
   const [{ data: party, error: pErr }, hostCheck] = await Promise.all([
-    db.from("parties").select("id, name, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
+    db.from("parties").select("id, name, kids, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
     hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
   ]);
   if (seq !== routeSeq) return; // switched user while this was loading
@@ -913,7 +942,7 @@ async function viewParty(partyId) {
   }
   const isHost = hostCheck.data === true;
   if (!isHost && hostKey) { store.del(`host:${partyId}`); hostKey = null; }
-  if (hashKey) history.replaceState(null, "", `./?p=${partyId}`);
+  if (hashKey) history.replaceState(null, "", location.pathname + location.search);
   document.title = `${party.name} · Karaoke Night`;
 
   let songs = [];
@@ -953,7 +982,9 @@ async function viewParty(partyId) {
     $collage,
     h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
-      $count),
+      $count,
+      party.kids ? h("p", { class: "muted" }, "Kids' party: explicit songs are hidden. ",
+        h("a", { class: "linkish", href: `./?p=${partyId}&view=kids`, text: "See the kids' screen" })) : null),
     h("div", { class: "row wrap pt-actions" },
       $guestsBtn,
       $inviteBtn,
@@ -1318,7 +1349,9 @@ async function viewParty(partyId) {
   let ideasOpen = false;
   let ideasTab = "vibe";
   const IDEA_COUNT = 8;
-  let vibe = VIBES.some((v) => v[0] === store.get("idea-vibe")) ? store.get("idea-vibe") : VIBES[0][0];
+  // Kids' parties only get ideas from our own hand-picked kids' list.
+  const vibes = party.kids ? KIDS_VIBES : VIBES;
+  let vibe = vibes.some((v) => v[0] === store.get("idea-vibe")) ? store.get("idea-vibe") : vibes[0][0];
   let ideaRows = []; // [{ track, idea, because }]
   let ideasSeq = 0;
   let likeKey = "";
@@ -1330,7 +1363,7 @@ async function viewParty(partyId) {
   const tabBtns = [["vibe", "By vibe"], ["like", "Like tonight's songs"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { ideasTab = v; loadIdeas(); } }, label));
   const $ideas = h("div", { class: "ideas", hidden: true },
-    h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
+    party.kids ? null : h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
     $vibeChips,
     $ideaTitle, $ideaNote, $ideaGrid, $ideaMore);
   const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
@@ -1406,7 +1439,7 @@ async function viewParty(partyId) {
     $vibeChips.hidden = ideasTab !== "vibe";
     // The chips stay put (rebuilding them would drop the tapped button and make the page jump).
     if (!$vibeChips.children.length) {
-      $vibeChips.append(...VIBES.map(([v, label, color]) => h("button", {
+      $vibeChips.append(...vibes.map(([v, label, color]) => h("button", {
         class: "vibe-chip", type: "button", style: `--c: ${color}`, "data-v": v,
         onclick: () => { vibe = v; store.set("idea-vibe", v); loadIdeas(); },
       }, label)));
@@ -1415,14 +1448,14 @@ async function viewParty(partyId) {
       b.classList.toggle("on", b.dataset.v === vibe);
       b.setAttribute("aria-pressed", String(b.dataset.v === vibe));
     }
-    const v = VIBES.find((x) => x[0] === vibe);
+    const v = vibes.find((x) => x[0] === vibe);
     $ideaTitle.textContent = ideasTab === "vibe" ? v[1] : "You might like";
     $ideaTitle.style.setProperty("--c", ideasTab === "vibe" ? v[2] : "var(--neon)");
     $ideaGrid.replaceChildren(...ideaRows.map(({ track, idea, because }) => {
       const row = trackRow(track, true,
         because ? h("div", { class: "t-why", text: `Because ${because.requested_by} picked ${because.title}` }) : null);
       // The level sits after the song name, to keep each row short.
-      if (!because && idea) {
+      if (!because && idea?.level) {
         const t = row.querySelector(".t-title");
         t.replaceChildren(h("span", { class: "t-name", text: track.title }), h("span", { class: "level", text: LEVELS[idea.level] }));
       }
@@ -1433,6 +1466,7 @@ async function viewParty(partyId) {
   // Apple Music's ideas for the current tab, remembered for the visit.
   const applePools = new Map();
   async function applePool() {
+    if (party.kids) return [];
     const ids = ideasTab === "like"
       ? songs.slice(-8).map((x) => x.track_id).filter((id) => id?.startsWith("am:")).map((id) => id.slice(3))
       : [];
@@ -1454,7 +1488,7 @@ async function viewParty(partyId) {
 
   async function loadIdeas() {
     const seq = ++ideasSeq;
-    const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3) : likeTheList(songs, IDEA_COUNT * 3);
+    const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3, party.kids ? KIDS_IDEAS : undefined) : likeTheList(songs, IDEA_COUNT * 3);
     likeKey = songs.map((s) => s.id).join();
     $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
     $ideaNote.textContent = "Add a few songs first, then ideas like them show up here.";
@@ -1475,7 +1509,7 @@ async function viewParty(partyId) {
     const clash = (x) => [...apple, ...ours].some((f) => f.track.id === x.track.id || sameSong(f.track, x.track));
     for (let i = 0; i < picks.length && apple.length + ours.length < IDEA_COUNT; i += IDEA_COUNT) {
       const batch = await Promise.all(picks.slice(i, i + IDEA_COUNT).map(async (p) => {
-        try { const track = await findIdea(p.idea); return track ? { ...p, track } : null; } catch { return null; }
+        try { const track = await findIdea(p.idea, party.kids); return track ? { ...p, track } : null; } catch { return null; }
       }));
       if (seq !== ideasSeq) return;
       for (const x of batch) if (x && !clash(x)) ours.push(x);
@@ -1511,7 +1545,7 @@ async function viewParty(partyId) {
     const seq = ++searchSeq;
     if (!q) { lastResults = []; renderResults(); return; }
     try {
-      const tracks = await searchApple(q);
+      const tracks = await searchApple(q, party.kids);
       if (seq !== searchSeq) return;
       lastResults = tracks;
       if (!tracks.length) {
@@ -1536,13 +1570,7 @@ async function viewParty(partyId) {
     if (binned) return restoreSong(binned);
     if (!name) return viewWhoAreYou();
     btn.disabled = true;
-    // Don't hold the guest up for long: an unmatched song gets another try when the playlist syncs.
-    const spotifyId = await Promise.race([matchSpotify(track), new Promise((r) => setTimeout(() => r(null), 4000))]);
-    const row = {
-      party_id: partyId, track_id: track.id, title: track.title, artist: track.artist,
-      album: track.album, year: track.year, image: track.image, requested_by: name, spotify_id: spotifyId,
-    };
-    const { error } = await db.from("songs").insert(row);
+    const error = await insertSong(partyId, track, name);
     btn.disabled = false;
     if (error) {
       if (error.code === "23505") { await refresh(); return toast("Someone just added that one"); }
@@ -1866,15 +1894,62 @@ async function main() {
 }
 
 let routeSeq = 0; // goes up on every change of view, so a slow one can tell it's been left
-function route() {
-  routeSeq++;
+async function route() {
+  const seq = ++routeSeq;
   leaveView();
   leaveView = () => {};
+  onPeopleChange = () => {};
+  stopPreview();
   document.body.classList.remove("landing");
+  const q = new URLSearchParams(location.search);
+  const p = /^[a-f0-9]{8}$/.test(q.get("p") ?? "") ? q.get("p") : null;
+  // A kids' party opens the kids' screens straight away, except for the owner.
+  // ?view=kids or ?view=full picks one by hand; ?kids is the kids' front page.
+  let kidsMode = q.has("kids");
+  if (p) {
+    const isKids = await isKidsParty(p);
+    if (seq !== routeSeq) return;
+    kidsMode = isKids && (q.get("view") === "kids" || (q.get("view") !== "full" && !isOwner()));
+  }
+  document.body.classList.toggle("kids", kidsMode);
+  document.querySelector(".brand").href = kidsMode ? "./?kids" : "./";
+  if (kidsMode) return !me ? kidsUI.who(p) : p ? kidsUI.party(p) : kidsUI.landing();
   if (!me) return viewWhoAreYou();
-  const p = new URLSearchParams(location.search).get("p");
-  if (p && /^[a-f0-9]{8}$/.test(p)) return viewParty(p);
-  return viewLanding();
+  return p ? viewParty(p) : viewLanding();
+}
+
+// Whether a party is for kids never changes, so each device only asks once.
+async function isKidsParty(id) {
+  const known = store.get(`kids:${id}`);
+  if (known != null) return known;
+  const { data } = await db.from("parties").select("kids").eq("id", id).maybeSingle();
+  if (data) store.set(`kids:${id}`, data.kids);
+  return !!data?.kids;
+}
+
+const kidsUI = kidsViews({
+  h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
+  findIdea, byVibe, registerPerson, signIn, openProfile, route, isTestName, isAnyone, appleCall,
+  searchSongs: searchApple,
+  saveSong: async (partyId, track, name) => {
+    const error = await insertSong(partyId, track, name);
+    if (!error) await joinParty(partyId, name);
+    return error;
+  },
+  joinParty,
+  isOwnerName: (n) => key(n) === key(OWNER),
+  me: () => me,
+  people: () => people,
+  openRoulette: (songs, names) => showRoulette({ songs, people: names, singersOf, h, cover, toast, colorOf, avatarOf }),
+  // Tells a slow view whether it's still the one on screen.
+  stillHere: () => { const seq = routeSeq; return () => seq === routeSeq; },
+  onLeave: (fn) => { leaveView = fn; },
+  onPeopleChange: (fn) => { onPeopleChange = fn; },
+});
+
+async function joinParty(partyId, name) {
+  const p = personByName(name) ?? await registerPerson(name).catch(() => null);
+  if (p) await db.rpc("set_guest", { p_party: partyId, p_person: p.id, p_here: true });
 }
 
 main().catch(() => {

@@ -1,0 +1,471 @@
+// Kids' parties: hand-picked song ideas, and the simpler screens kids see.
+// The songs here were chosen for their words, not just Apple's explicit label.
+
+export const KIDS_VIBES = [
+  ["films", "Disney & films", "#00e5ff", "🏰"],
+  ["pop", "Pop hits", "#ff4fd8", "🌟"],
+  ["party", "Party time", "#3dff9a", "🕺"],
+  ["silly", "Silly songs", "#ffd24a", "🤪"],
+  ["classic", "Grown-up classics", "#ff7a1a", "🎸"],
+  ["little", "Little ones", "#7ad7ff", "🧸"],
+  ["xmas", "Christmas", "#ff3b3b", "🎄"],
+];
+
+export const KIDS_IDEAS = [
+  // Disney & films
+  ["Let It Go", "Idina Menzel", "films"],
+  ["Do You Want to Build a Snowman?", "Kristen Bell", "films"],
+  ["For the First Time in Forever", "Kristen Bell", "films"],
+  ["Into the Unknown", "Idina Menzel", "films"],
+  ["How Far I'll Go", "Auli'i Cravalho", "films"],
+  ["You're Welcome", "Dwayne Johnson", "films silly"],
+  ["We Don't Talk About Bruno", "Carolina Gaitán", "films"],
+  ["Surface Pressure", "Jessica Darrow", "films"],
+  ["Golden", "HUNTR/X", "films pop"],
+  ["Soda Pop", "Saja Boys", "films party"],
+  ["Hakuna Matata", "Nathan Lane", "films silly"],
+  ["Circle of Life", "Carmen Twillie", "films"],
+  ["I Just Can't Wait to Be King", "Jason Weaver", "films"],
+  ["Under the Sea", "Samuel E. Wright", "films party"],
+  ["Part of Your World", "Jodi Benson", "films"],
+  ["You've Got a Friend in Me", "Randy Newman", "films little"],
+  ["The Bare Necessities", "Phil Harris", "films little"],
+  ["Be Our Guest", "Jerry Orbach", "films"],
+  ["I'll Make a Man Out of You", "Donny Osmond", "films"],
+  ["Try Everything", "Shakira", "films pop"],
+  ["Everything Is Awesome", "Tegan and Sara", "films silly party"],
+  ["A Million Dreams", "Ziv Zaifman", "films"],
+  ["This Is Me", "Keala Settle", "films"],
+  ["Pure Imagination", "Gene Wilder", "films"],
+  ["Supercalifragilisticexpialidocious", "Julie Andrews", "films silly"],
+  ["Popular", "Ariana Grande", "films"],
+  ["Defying Gravity", "Cynthia Erivo", "films"],
+  // Pop hits
+  ["Shake It Off", "Taylor Swift", "pop party"],
+  ["Love Story", "Taylor Swift", "pop"],
+  ["You Belong with Me", "Taylor Swift", "pop"],
+  ["Firework", "Katy Perry", "pop"],
+  ["Roar", "Katy Perry", "pop"],
+  ["Happy", "Pharrell Williams", "pop party"],
+  ["Can't Stop the Feeling!", "Justin Timberlake", "pop films party"],
+  ["What Makes You Beautiful", "One Direction", "pop"],
+  ["Flowers", "Miley Cyrus", "pop"],
+  ["Party in the U.S.A.", "Miley Cyrus", "pop party"],
+  ["Count on Me", "Bruno Mars", "pop"],
+  ["Shotgun", "George Ezra", "pop"],
+  ["Dance Monkey", "Tones and I", "pop"],
+  ["Brave", "Sara Bareilles", "pop"],
+  ["Hall of Fame", "The Script", "pop"],
+  ["Fight Song", "Rachel Platten", "pop"],
+  ["Dynamite", "BTS", "pop party"],
+  ["Stargazing", "Myles Smith", "pop"],
+  ["Reach", "S Club", "pop party"],
+  ["Stop", "Spice Girls", "pop party"],
+  // Party time
+  ["Y.M.C.A.", "Village People", "party classic"],
+  ["Cha Cha Slide", "Mr. C The Slide Man", "party"],
+  ["Waka Waka (This Time for Africa)", "Shakira", "party"],
+  ["Gangnam Style", "PSY", "party silly"],
+  ["Dancing Queen", "ABBA", "party classic"],
+  ["Walking on Sunshine", "Katrina and the Waves", "party"],
+  ["The Loco-Motion", "Kylie Minogue", "party"],
+  ["September", "Earth, Wind & Fire", "party classic"],
+  ["ABC", "Jackson 5", "party classic"],
+  ["Celebration", "Kool & The Gang", "party"],
+  ["Footloose", "Kenny Loggins", "party films"],
+  ["Ghostbusters", "Ray Parker Jr.", "party films silly"],
+  // Silly songs
+  ["The Fox (What Does the Fox Say?)", "Ylvis", "silly"],
+  ["Baby Shark", "Pinkfong", "silly little"],
+  ["Peaches", "Jack Black", "silly films"],
+  ["Steve's Lava Chicken", "Jack Black", "silly films"],
+  ["The Lion Sleeps Tonight", "Tight Fit", "silly"],
+  ["Agadoo", "Black Lace", "silly party"],
+  ["Superman", "Black Lace", "silly party"],
+  ["Can We Fix It? Yes We Can!", "Bob the Builder", "silly little"],
+  ["Monster Mash", "Bobby \"Boris\" Pickett", "silly"],
+  ["Yellow Submarine", "The Beatles", "silly classic"],
+  ["Octopus's Garden", "The Beatles", "silly classic"],
+  ["Eat It", "\"Weird Al\" Yankovic", "silly"],
+  ["I'm a Gummy Bear (The Gummy Bear Song)", "Gummy Bear", "silly little"],
+  // Grown-up classics
+  ["We Will Rock You", "Queen", "classic"],
+  ["Sweet Caroline", "Neil Diamond", "classic party"],
+  ["I'm a Believer", "Smash Mouth", "classic films"],
+  ["All Star", "Smash Mouth", "classic films"],
+  ["Mr. Blue Sky", "Electric Light Orchestra", "classic"],
+  ["Here Comes the Sun", "The Beatles", "classic"],
+  ["Three Little Birds", "Bob Marley & The Wailers", "classic little"],
+  ["Lean on Me", "Bill Withers", "classic"],
+  ["Eye of the Tiger", "Survivor", "classic"],
+  ["Stand by Me", "Ben E. King", "classic"],
+  ["Daydream Believer", "The Monkees", "classic"],
+  ["Viva la Vida", "Coldplay", "classic"],
+  ["Crocodile Rock", "Elton John", "classic silly"],
+  // Little ones
+  ["Twinkle Twinkle Little Star", "Super Simple Songs", "little"],
+  ["Wheels on the Bus", "CoComelon", "little"],
+  ["Old MacDonald", "CoComelon", "little"],
+  ["If You're Happy and You Know It", "Super Simple Songs", "little"],
+  ["Row Row Row Your Boat", "Super Simple Songs", "little"],
+  ["Five Little Ducks", "Super Simple Songs", "little"],
+  ["Head Shoulders Knees & Toes", "Super Simple Songs", "little"],
+  // Christmas
+  ["All I Want for Christmas Is You", "Mariah Carey", "xmas"],
+  ["Last Christmas", "Wham!", "xmas"],
+  ["Jingle Bell Rock", "Bobby Helms", "xmas"],
+  ["Rockin' Around the Christmas Tree", "Brenda Lee", "xmas"],
+  ["Rudolph the Red-Nosed Reindeer", "Gene Autry", "xmas little"],
+  ["Frosty the Snowman", "Gene Autry", "xmas little"],
+  ["Merry Xmas Everybody", "Slade", "xmas"],
+  ["I Wish It Could Be Christmas Everyday", "Wizzard", "xmas"],
+  ["Santa Claus Is Coming to Town", "Jackson 5", "xmas"],
+  ["Feliz Navidad", "José Feliciano", "xmas"],
+  ["Step into Christmas", "Elton John", "xmas"],
+  ["Snowman", "Sia", "xmas"],
+  ["Walking in the Air", "Aled Jones", "xmas"],
+].map(([title, artist, vibes]) => ({ title, artist, vibes: vibes.split(" ") }));
+
+const IDEA_COUNT = 8;
+
+// The kids' screens. app.js hands over its shared pieces in `ctx`.
+export function kidsViews(ctx) {
+  const { h, db, $app, store, toast, avatar, nameTag, playCover, montage, randomCovers, turnOrder, singersOf, sameName, personByName,
+    searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName,
+    isAnyone, openRoulette, appleCall } = ctx;
+
+  const RAINBOW = ["#ff4fd8", "#ffd24a", "#3dff9a", "#00e5ff", "#ff7a1a", "#b26bff"];
+  const sign = () => h("div", { class: "kids-sign" },
+    h("h1", { "aria-label": "Kids' Karaoke" }, [..."KARAOKE"].map((c, i) =>
+      h("span", { "aria-hidden": "true", style: `--c:${RAINBOW[i % RAINBOW.length]}` }, c))));
+  const grownUps = (href) => h("p", { class: "kids-exit" }, h("a", { href, text: "Grown-ups" }));
+  const tidy = (x) => x.replace(/\s+/g, " ").trim();
+
+  // Parties made for kids, and the people at them.
+  async function kidsParties() {
+    const { data, error } = await db.from("parties").select("id, name, created_at").eq("kids", true).eq("archived", false)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  // ---------- who are you? ----------
+  async function who(partyId) {
+    const current = ctx.stillHere();
+    document.title = "Who are you? · Kids' Karaoke";
+    let ids = new Set();
+    try {
+      const parties = await kidsParties();
+      const wanted = [...new Set([...parties.map((p) => p.id), partyId].filter(Boolean))];
+      if (wanted.length) {
+        const { data } = await db.from("party_guests").select("person_id").in("party_id", wanted);
+        ids = new Set((data ?? []).map((g) => g.person_id));
+      }
+    } catch { /* they can still type a name */ }
+    if (!current()) return;
+    // Only people who've been to a kids' party: no list of grown-ups to scroll through.
+    const kids = ctx.people().filter((p) => ids.has(p.id) && !isOwnerName(p.name) && !isTestName(p.name))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const input = h("input", { class: "field", placeholder: "Type your name", maxlength: "40", autocomplete: "off", "aria-label": "Your name", required: true });
+    const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Go!");
+    const choose = (p) => { signIn(p); route(); };
+    const form = h("form", { class: "row new-person", onsubmit: async (e) => {
+      e.preventDefault();
+      const name = tidy(input.value);
+      if (!name) return;
+      if (isAnyone(name) || isOwnerName(name)) return toast("That name's taken. Try adding your last name.");
+      const existing = personByName(name);
+      if (existing) return choose(existing);
+      btn.disabled = true;
+      try { choose(await registerPerson(name)); openProfile({ welcome: true }); }
+      catch { toast("That didn't work. Try again."); }
+      btn.disabled = false;
+    } }, input, btn);
+    $app.replaceChildren(h("div", { class: "kids-page" }, sign(),
+      h("section", { class: "card neon-card" },
+        h("h2", { class: "big", text: "Who are you?" }),
+        kids.length ? h("div", { class: "people-grid" }, kids.map((p) => h("button", {
+          class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
+        }, avatar(p, "xl"), h("span", { class: "person-name", text: p.name })))) : null,
+        kids.length ? h("p", { class: "label", text: "Not here? Type your name" }) : null,
+        form),
+      grownUps(partyId ? `./?p=${partyId}&view=full` : "./")));
+  }
+
+  // ---------- the kids' front page: pick a party, or make one ----------
+  async function landing() {
+    const current = ctx.stillHere();
+    document.title = "Kids' Karaoke";
+    let parties = [], songs = [];
+    try {
+      parties = await kidsParties();
+      if (parties.length) {
+        const { data } = await db.from("songs").select("party_id, image").is("deleted_at", null).in("party_id", parties.map((p) => p.id));
+        songs = data ?? [];
+      }
+    } catch { toast("Couldn't load the parties. Try again."); }
+    if (!current()) return;
+    const input = h("input", { class: "field", placeholder: "Party name", maxlength: "80", "aria-label": "Party name", required: true });
+    const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Make it!");
+    const form = h("form", { class: "row new-person", onsubmit: async (e) => {
+      e.preventDefault();
+      const name = tidy(input.value);
+      if (!name) return;
+      btn.disabled = true;
+      const { data, error } = await db.rpc("create_party", { p_name: name, p_kids: true });
+      btn.disabled = false;
+      if (error || !data?.[0]) return toast("That didn't work. Try again.");
+      store.set(`host:${data[0].id}`, data[0].host_key);
+      location.assign(`./?p=${data[0].id}&view=kids`);
+    } }, input, btn);
+    $app.replaceChildren(h("div", { class: "kids-page" }, sign(),
+      parties.length ? h("section", { class: "card neon-card" },
+        h("h2", { class: "big", text: "Pick a party" }),
+        h("div", { class: "kids-parties" }, parties.map((p) => {
+          const mine = songs.filter((s) => s.party_id === p.id);
+          return h("a", { class: "kids-party", href: `./?p=${p.id}&view=kids` },
+            montage(randomCovers(mine.map((s) => s.image))),
+            h("span", {}, h("strong", { text: p.name }), h("small", { text: mine.length === 1 ? "1 song" : `${mine.length} songs` })));
+        }))) : null,
+      h("section", { class: `card ${parties.length ? "" : "neon-card"}` },
+        h("h2", { class: "big", text: "Make a new party" }), form),
+      grownUps("./")));
+  }
+
+  // ---------- a party: pick a song, or see the list ----------
+  async function party(partyId) {
+    const current = ctx.stillHere();
+    const { data: info, error } = await db.from("parties").select("id, name, apple_playlist_id").eq("id", partyId).maybeSingle();
+    if (!current()) return;
+    if (error || !info) {
+      $app.replaceChildren(h("div", { class: "kids-page" }, sign(), h("section", { class: "card" },
+        h("h2", { class: "big", text: "Can't find that party" }), h("a", { class: "btn btn-accent", href: "./?kids" }, "See all parties"))));
+      return;
+    }
+    document.title = `${info.name} · Kids' Karaoke`;
+    const me = ctx.me();
+    let songs = [], deleted = [], guestIds = new Set(), seen = null;
+    let tab = "pick";
+    let vibe = null; // the idea tile that's open
+    let ideas = [], ideaSeq = 0, results = null, searchSeq = 0; // results: null = not searching
+    const live = () => songs.filter((s) => !s.deleted_at);
+
+    const tabs = [["pick", "Pick a song"], ["list", "Our songs"]].map(([v, label]) =>
+      h("button", { class: "kids-tab", type: "button", "data-v": v, onclick: () => { tab = v; render(); scrollTo(0, 0); } }, label));
+    const $search = h("input", { class: "field search", type: "search", placeholder: "Song or singer", autocomplete: "off",
+      enterkeyhint: "search", "aria-label": "Search songs" });
+    const $picks = h("div", { class: "kids-picks" });
+    const $pick = h("section", {}, h("div", { class: "search-wrap" },
+      h("span", { class: "search-icon", "aria-hidden": "true" }, "🔍"), $search), $picks);
+    const $list = h("section");
+    $app.replaceChildren(h("div", { class: "kids-page kids-party-page" },
+      h("h1", { class: "party-name", text: info.name }),
+      h("div", { class: "kids-tabs", role: "group", "aria-label": "Screens" }, tabs),
+      $pick, $list, grownUps(`./?p=${partyId}&view=full`)));
+
+    const onList = (id) => songs.find((s) => s.track_id === id);
+
+    function songRow(track) {
+      const there = onList(track.id);
+      const btn = h("button", { class: `btn kids-add ${there ? "done" : "btn-accent"}`, type: "button", disabled: !!there,
+        "aria-label": there ? `${track.title} is on the list` : `Add ${track.title}`, onclick: () => add(track, btn) },
+      there ? "✓ Added" : "Add");
+      return h("div", { class: "kids-song" }, playCover(track),
+        h("div", { class: "track-text" }, h("div", { class: "t-title", text: track.title }), h("div", { class: "t-artist", text: track.artist })), btn);
+    }
+
+    function renderPicks() {
+      if (results) {
+        $picks.replaceChildren(...(results.length ? results.map(songRow)
+          : [h("p", { class: "kids-note", text: "No songs found. Try another one!" })]));
+        return;
+      }
+      if (!vibe) {
+        $picks.replaceChildren(h("div", { class: "kids-tiles" }, KIDS_VIBES.map(([v, label, color, icon]) =>
+          h("button", { class: "kids-tile", type: "button", style: `--c:${color}`, onclick: () => openVibe(v) },
+            h("span", { class: "kids-icon", "aria-hidden": "true", text: icon }), label))));
+        return;
+      }
+      const [, label, color, icon] = KIDS_VIBES.find((x) => x[0] === vibe);
+      $picks.replaceChildren(
+        h("div", { class: "kids-vibe-head" },
+          h("button", { class: "btn btn-ghost", type: "button", onclick: () => { vibe = null; ideaSeq++; renderPicks(); } }, "← Back"),
+          h("h2", { style: `--c:${color}`, text: `${icon} ${label}` })),
+        ...(ideas.length ? ideas.map(songRow) : [h("p", { class: "kids-note", text: ideas.failed ? "Couldn't find songs. Try again!" : "Finding songs…" })]),
+        ideas.length || ideas.failed ? h("button", { class: "btn btn-ghost kids-more", type: "button", onclick: () => openVibe(vibe) }, "Show me more") : "");
+    }
+
+    async function openVibe(v) {
+      const seq = ++ideaSeq;
+      if (vibe !== v) ideas = [];
+      vibe = v;
+      renderPicks();
+      // A few spares, in case Apple is missing one.
+      const picks = byVibe(v, live(), IDEA_COUNT + 4, KIDS_IDEAS);
+      const found = await Promise.all(picks.map(({ idea }) => findIdea(idea, true).catch(() => null)));
+      if (seq !== ideaSeq || !current()) return;
+      ideas = [...new Map(found.filter((t) => t && !onList(t.id)).map((t) => [t.id, t])).values()].slice(0, IDEA_COUNT);
+      ideas.failed = !ideas.length;
+      renderPicks();
+    }
+
+    let typing;
+    $search.addEventListener("input", () => {
+      clearTimeout(typing);
+      const q = $search.value.trim();
+      const seq = ++searchSeq;
+      if (!q) { results = null; return renderPicks(); }
+      typing = setTimeout(async () => {
+        try {
+          const r = await searchSongs(q, true);
+          if (seq !== searchSeq || !current()) return;
+          results = r;
+          renderPicks();
+        } catch {
+          if (seq === searchSeq && current()) $picks.replaceChildren(h("p", { class: "kids-note", text: "Search isn't working. Try again in a minute." }));
+        }
+      }, 300);
+    });
+
+    async function add(track, btn) {
+      btn.disabled = true;
+      btn.textContent = "Adding…";
+      const binned = deleted.find((s) => s.track_id === track.id);
+      let failed;
+      // A song that was taken off the list can be put back, unless the explicit filter took it off.
+      if (binned) {
+        if (sameName(binned.deleted_by ?? "", "Explicit filter")) { renderPicks(); return toast("That one's not for kids' parties"); }
+        failed = (await db.rpc("set_song_deleted", { p_song_id: binned.id, p_deleted: false })).error;
+      } else failed = await saveSong(partyId, track, ctx.me()?.name ?? me.name);
+      if (failed && failed.code !== "23505") { renderPicks(); return toast("That didn't work. Try again."); }
+      toast(failed ? "Someone just added that one" : `${track.title} is on the list! 🎤`);
+      await refresh();
+      renderPicks();
+      sync();
+    }
+
+    // ---------- our songs ----------
+    let armed = null;
+    async function takeOff(s) {
+      if (armed !== s.id) {
+        armed = s.id;
+        renderList();
+        setTimeout(() => { if (armed === s.id && current()) { armed = null; renderList(); } }, 3000);
+        return;
+      }
+      armed = null;
+      const { error } = await db.rpc("set_song_deleted", { p_song_id: s.id, p_deleted: true, p_by: ctx.me()?.name ?? null });
+      if (error) toast("That didn't work. Try again.");
+      await refresh();
+      renderList();
+    }
+    async function sung(s, done) {
+      const { error } = await db.rpc("set_song_played", { p_song_id: s.id, p_played: done });
+      if (error) return toast("That didn't work. Try again.");
+      if (done) toast("Well done! 👏");
+      await refresh();
+    }
+    const whoSings = (s) => h("div", { class: "kids-who" }, singersOf(s).map((n) => nameTag(n)));
+    const isMine = (s) => sameName(s.requested_by, ctx.me()?.name ?? "");
+
+    function renderList() {
+      const order = turnOrder(live());
+      const next = order.filter((s) => !s.played_at);
+      const done = order.filter((s) => s.played_at);
+      const row = (s) => h("li", { class: `kids-song ${s.played_at ? "sung" : ""}` }, playCover(s),
+        h("div", { class: "track-text" }, h("div", { class: "t-title", text: s.title }), whoSings(s)),
+        s.played_at ? h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => sung(s, false) }, "Sing again")
+          : isMine(s) ? h("button", { class: `btn btn-sm ${armed === s.id ? "kids-sure" : "btn-ghost"}`, type: "button",
+            "aria-label": `Take ${s.title} off the list`, onclick: () => takeOff(s) }, armed === s.id ? "Sure?" : "Take off") : null);
+      const [first, ...rest] = next;
+      $list.replaceChildren(...(!order.length ? [h("p", { class: "kids-note", text: "No songs yet. Pick the first one!" })] : [
+        first ? h("div", { class: "kids-next" },
+          h("p", { class: "kids-next-label", text: "Up next" }),
+          h("div", { class: "kids-next-row" }, playCover(first, "big"),
+            h("div", { class: "track-text" }, h("div", { class: "kids-next-title", text: first.title }),
+              h("div", { class: "t-artist", text: first.artist }), whoSings(first))),
+          h("div", { class: "row wrap" },
+            h("button", { class: "btn btn-accent", type: "button", onclick: () => sung(first, true) }, "We sang it!"),
+            next.length > 1 ? h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette(next,
+              ctx.people().filter((p) => guestIds.has(p.id) && !isTestName(p.name)).map((p) => p.name).sort((a, b) => a.localeCompare(b))) }, "🎲 Surprise us") : null,
+            isMine(first) ? h("button", { class: `btn ${armed === first.id ? "kids-sure" : "btn-ghost"}`, type: "button", onclick: () => takeOff(first) },
+              armed === first.id ? "Sure?" : "Take off") : null))
+          : h("p", { class: "kids-note", text: "You've sung them all! Pick some more." }),
+        rest.length ? h("ol", { class: "kids-list" }, rest.map(row)) : null,
+        done.length ? h("h2", { class: "kids-sung-head", text: "Sung" }) : null,
+        done.length ? h("ol", { class: "kids-list" }, done.map(row)) : null,
+      ].filter(Boolean)));
+    }
+
+    function render() {
+      const n = live().length;
+      for (const t of tabs) {
+        t.classList.toggle("on", t.dataset.v === tab);
+        t.setAttribute("aria-pressed", String(t.dataset.v === tab));
+      }
+      tabs[1].textContent = n ? `Our songs (${n})` : "Our songs";
+      $pick.hidden = tab !== "pick";
+      $list.hidden = tab !== "list";
+      renderPicks();
+      renderList();
+    }
+
+    // One load at a time, plus one more if something changed meanwhile.
+    let loading = null, again = null;
+    function refresh() {
+      if (!loading) return (loading = load().finally(() => (loading = null)));
+      return (again ??= loading.catch(() => {}).then(() => { again = null; return refresh(); }));
+    }
+    async function load() {
+      const [{ data, error }, { data: g }, { data: pa }] = await Promise.all([
+        db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
+        db.from("party_guests").select("person_id").eq("party_id", partyId),
+        db.from("parties").select("apple_playlist_id").eq("id", partyId).maybeSingle(),
+      ]);
+      if (!current()) return;
+      if (g) guestIds = new Set(g.map((x) => x.person_id));
+      if (pa) info.apple_playlist_id = pa.apple_playlist_id;
+      const now = error ? seen : JSON.stringify(data);
+      if (now === seen) return;
+      seen = now;
+      songs = data.filter((s) => !s.deleted_at);
+      deleted = data.filter((s) => s.deleted_at);
+      render();
+    }
+
+    // Keep the grown-up's Apple Music playlist in step, as the full page does.
+    let syncing = false;
+    async function sync() {
+      if (syncing || !info.apple_playlist_id) return;
+      syncing = true;
+      try {
+        const r = await appleCall({ action: "sync", party: partyId, order: turnOrder(live()).map((s) => s.id) });
+        if (r.pulled || r.sung) await refresh();
+      } catch { /* the next one will catch up */ } finally { syncing = false; }
+    }
+
+    render();
+    await refresh();
+    if (!current()) return;
+    // Anyone who picks their name on a kids' party is at the party.
+    if (!isOwnerName(me.name) && !guestIds.has(me.id)) joinParty(partyId, me.name).then(refresh);
+    sync();
+    const timer = setInterval(() => { if (!document.hidden) sync(); }, 30000);
+    const channel = db.channel(`kids-${partyId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "party_guests" }, (p) => {
+        if ((p.new?.party_id ?? p.old?.party_id ?? partyId) === partyId) refresh();
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "songs", filter: `party_id=eq.${partyId}` }, refresh)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "songs" }, (p) => {
+        if ([...songs, ...deleted].some((s) => s.id === p.old?.id)) refresh();
+      })
+      .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
+    const onVisible = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    ctx.onLeave(() => { db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); });
+    ctx.onPeopleChange(() => { renderList(); });
+  }
+
+  return { who, landing, party };
+}
