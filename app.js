@@ -1098,23 +1098,33 @@ async function viewParty(partyId) {
   };
   const $guestsBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("guests") }, "Singers");
   const $inviteBtn = h("button", { class: "btn btn-ghost", type: "button", "aria-expanded": "false", onclick: () => togglePanel("share") }, "Share");
-  // Songs | Scores. The page always opens on Songs, and the tabs only appear once a song
-  // has been sung, so scoring never gets in the way of finding songs.
-  let tab = "songs";
+  // Songs | Next up | Scores. The page opens on Songs, unless the address ends in #next (so a
+  // spare screen comes back to Next up after a reload). Scores only appears once a song has been
+  // sung, so scoring never gets in the way of finding songs.
+  let tab = location.hash === "#next" ? "next" : "songs";
   const $toScore = h("span", { class: "tab-count", hidden: true });
-  const tabs = [["songs", "Songs"], ["scores", "Scores"]].map(([v, label]) =>
-    h("button", { class: "tab", type: "button", "data-v": v, onclick: () => { tab = v; renderTabs(); } }, label, v === "scores" ? $toScore : null));
+  const tabs = [["songs", "Songs"], ["next", "Next up"], ["scores", "Scores"]].map(([v, label]) =>
+    h("button", { class: "tab", type: "button", "data-v": v, onclick: () => showTab(v) }, label, v === "scores" ? $toScore : null));
   const $tabs = h("nav", { class: "tabs", "aria-label": "Party pages", hidden: true }, tabs);
+  function showTab(v) {
+    tab = v;
+    history.replaceState(null, "", `${location.pathname}${location.search}${v === "next" ? "#next" : ""}`);
+    renderTabs();
+    checkNext();
+  }
   function renderTabs() {
     const any = songs.some((s) => s.played_at);
-    if (!any) tab = "songs";
-    $tabs.hidden = !any;
+    if (!any && tab === "scores") tab = "songs";
+    $tabs.hidden = !songs.length && tab !== "next";
     for (const b of tabs) {
+      if (b.dataset.v === "scores") b.hidden = !any;
       b.classList.toggle("on", b.dataset.v === tab);
       b.setAttribute("aria-current", b.dataset.v === tab ? "page" : "false");
     }
     $songsPage.hidden = tab !== "songs";
     $scoresPage.hidden = tab !== "scores";
+    $nextPage.hidden = tab !== "next";
+    $page.classList.toggle("on-next", tab === "next"); // clears the party header out of the way
   }
   const $board = h("section", { class: "card board-card" });
   const $sungList = h("ol", { class: "songs" });
@@ -1307,7 +1317,7 @@ async function viewParty(partyId) {
       if (r.connected === false) { apple.connected = false; return; }
       party.apple_tracking_until = r.trackingUntil;
       toast(on ? "Started. Songs will move to Played as they're sung 🎤" : "Stopped marking sung songs");
-    } catch { toast("Couldn't do that. Try again."); } finally { apple.busy = false; renderApple(); renderPlayed(); }
+    } catch { toast("Couldn't do that. Try again."); } finally { apple.busy = false; renderApple(); renderPlayed(); renderNext(); }
   }
   // Ask Apple Music what's been played right now, instead of waiting for the next check.
   async function getPlayed() {
@@ -1571,7 +1581,9 @@ async function viewParty(partyId) {
   const $songsPage = h("div", { class: "party-grid" }, addCard, listCard);
   const $scoresPage = h("div", { class: "party-grid scores-page", hidden: true }, $rate, $board,
     h("section", { class: "card sung-card" }, h("h2", { text: "Sung so far" }), $sungList));
-  $app.replaceChildren(h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel, $tabs, $songsPage, $scoresPage));
+  const $nextPage = h("section", { class: "next-page", hidden: true, "aria-label": "Next up" });
+  const $page = h("div", { class: "party-page" }, partyTop, $guests, sharePanel, $applePanel, $tabs, $songsPage, $nextPage, $scoresPage);
+  $app.replaceChildren($page);
 
   // --- behaviour ---
 
@@ -2147,6 +2159,68 @@ async function viewParty(partyId) {
     return false;
   }
 
+  // --- Next up: the next few songs, big enough to read across a room ---
+  // Follows the Apple Music playlist's own order, since that's what plays on the night and the
+  // host can move songs around there. Without a playlist it's Taking turns order.
+  const NEXT_COUNT = 3;
+  let appleOrder = null; // { playlist, tracks, removed } from the last check
+  let nextSeen = null;
+  function nextSongs() {
+    const todo = turnOrder(songs).filter((s) => !s.played_at);
+    const follow = !!appleOrder?.tracks.length && appleOrder.playlist === party.apple_playlist_id;
+    if (!follow) return { rows: todo.slice(0, NEXT_COUNT), follow };
+    const place = new Map();
+    appleOrder.tracks.forEach((id, i) => { if (!place.has(id)) place.set(id, i); });
+    // Songs taken out of the playlist in the Music app won't play. Ones not in it yet go last.
+    const removed = new Set(appleOrder.removed);
+    const at = (s) => place.get(catId(s)) ?? Infinity;
+    const rows = todo.filter((s) => !removed.has(catId(s)))
+      .sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b))).slice(0, NEXT_COUNT);
+    return { rows, follow };
+  }
+  function renderNext() {
+    const { rows, follow } = nextSongs();
+    const askStart = isHost && !!party.apple_playlist_id && !tracking();
+    // Redraw only on a change, so the screen never flickers.
+    const seen = JSON.stringify([follow, askStart, apple.busy, rows.map((s) => [s.id, s.title, s.artist, s.image,
+      knownSingers(s).map((n) => [displayName(n), colorOf(n), avatarOf(n)])])]);
+    if (seen === nextSeen) return;
+    nextSeen = seen;
+    $nextPage.replaceChildren(...[
+      rows.length ? h("ol", { class: "next-list" }, rows.map((s, i) => {
+        const singers = knownSingers(s);
+        return h("li", { class: "next-song", style: `--pc:${colorOf(singers[0] ?? ANYONE)}` },
+          h("span", { class: "next-when", text: ["Next", "Then", "After that"][i] }),
+          cover(s.image),
+          h("div", { class: "next-text" },
+            h("div", { class: "next-who" }, ...nameTags(singers.length ? singers : [ANYONE])),
+            h("div", { class: "next-title", text: s.title }),
+            h("div", { class: "next-artist", text: s.artist })));
+      })) : h("p", { class: "next-empty", text: songs.length ? "Every song's been sung. Add another!" : "No songs yet. Be the first!" }),
+      askStart ? h("p", { class: "next-note" }, "Tap Start the night and songs move along by themselves. ",
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", disabled: apple.busy, onclick: () => setNight(true) }, "Start the night")) : null,
+      rows.length ? h("p", { class: "next-note", text: follow ? "In the Apple Music playlist's order" : "In Taking turns order" }) : null].filter(Boolean));
+  }
+  // While Next up is showing: keep the order fresh and the screen awake.
+  let wakeLock = null;
+  let checkingNext = false;
+  async function checkNext() {
+    if (tab !== "next") { wakeLock?.release().catch(() => {}); wakeLock = null; return; }
+    if (document.hidden || checkingNext) return;
+    checkingNext = true;
+    try {
+      if (!wakeLock || wakeLock.released) {
+        wakeLock = await navigator.wakeLock?.request("screen").catch(() => null) ?? null;
+      }
+      if (party.apple_playlist_id) {
+        const { data: r } = await db.functions.invoke("apple-order", { body: { party: partyId } });
+        if (r?.connected && r.playlist) appleOrder = r;
+      }
+    } catch { /* keep the last order we had */ } finally { checkingNext = false; }
+    if (seq !== routeSeq || tab !== "next") { wakeLock?.release().catch(() => {}); wakeLock = null; return; }
+    renderNext();
+  }
+
   let songRow = null; // set by renderList, which draws every row the same way
   function renderPlayed() {
     const played = songs.filter((s) => s.played_at).sort((a, b) => b.played_at.localeCompare(a.played_at));
@@ -2260,6 +2334,7 @@ async function viewParty(partyId) {
     }
     renderResults();
     renderTabs();
+    renderNext();
     renderRate();
     renderBoard();
     redrawSheet?.();
@@ -2284,7 +2359,7 @@ async function viewParty(partyId) {
       db.from("parties").select("apple_playlist_id, apple_playlist_url, apple_tracking_until").eq("id", partyId).maybeSingle(),
       db.from("scores").select("song_id, person_id, score").eq("party_id", partyId).order("song_id").order("person_id"),
     ]);
-    if (pa && pa.apple_tracking_until !== party.apple_tracking_until) { party.apple_tracking_until = pa.apple_tracking_until; renderPlayed(); }
+    if (pa && pa.apple_tracking_until !== party.apple_tracking_until) { party.apple_tracking_until = pa.apple_tracking_until; renderPlayed(); renderNext(); }
     if (pa && pa.apple_playlist_id !== party.apple_playlist_id) { Object.assign(party, pa); apple.info = undefined; renderApple(); appleInfo(); }
     else if (isHost) renderApple();
     if (g) {
@@ -2333,6 +2408,8 @@ async function viewParty(partyId) {
   if (isHost) appleStatus();
   syncApple();
   const appleTimer = setInterval(() => { if (!document.hidden) syncApple(); }, 30000);
+  checkNext();
+  const nextTimer = setInterval(checkNext, 15000);
 
   // Live updates from everyone else.
   const channel = db.channel(`party-${partyId}`)
@@ -2353,9 +2430,9 @@ async function viewParty(partyId) {
     // Joined, or rejoined after the connection dropped: catch up on anything missed.
     .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
   // Catch up when a phone wakes back up.
-  const onVisible = () => { if (!document.hidden) refresh(); };
+  const onVisible = () => { if (!document.hidden) { refresh(); checkNext(); } };
   document.addEventListener("visibilitychange", onVisible);
-  leaveView = () => { clearTimeout(thanks?.timer); redrawSheet = null; db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(appleTimer); };
+  leaveView = () => { clearTimeout(thanks?.timer); redrawSheet = null; db.removeChannel(channel); document.removeEventListener("visibilitychange", onVisible); clearInterval(appleTimer); clearInterval(nextTimer); wakeLock?.release().catch(() => {}); };
 
   // Back from Spotify login: carry on creating the playlist.
   if (isHost && sessionStorage.getItem("spotifyResume")) {
