@@ -1604,7 +1604,8 @@ async function viewParty(partyId) {
     navigator.clipboard.writeText(text).then(() => toast(msg), () => toast("Couldn't copy. Long-press the link instead."));
   }
 
-  const onList = (trackId) => songs.find((s) => s.track_id === trackId);
+  // A song sung before can be on the list again: the one still to sing comes first.
+  const onList = (trackId) => songs.find((s) => s.track_id === trackId && !s.played_at) ?? songs.find((s) => s.track_id === trackId);
 
   function addButton(track) {
     const existing = onList(track.id);
@@ -2170,7 +2171,7 @@ async function viewParty(partyId) {
 
   // --- Next up: whose turn it is, big enough to read across a room ---
   // Goes by singer, in fair order (turnsFor in nextup.js). Each singer brings their song: their next
-  // one on the playlist, a random one, or one the host picks. The songs of the turns go to the front of
+  // one on the playlist, one from a spin, or one the host picks. The songs of the turns go to the front of
   // Taking turns. The Apple Music playlist's own order has to be set by hand in the Music app.
   const NEXT_COUNT = 3;
   let appleOrder = null; // { playlist, tracks, removed } from the last check
@@ -2232,16 +2233,26 @@ async function viewParty(partyId) {
     toast(out ? `${p.name} is sitting out` : `${p.name} is back in`);
   }
   // Set what someone sings. song = null goes back to their next one on the playlist.
-  // names: who sings it, if that's to change. A song borrowed from someone goes back if it isn't used.
-  function setSong(p, song, how, { names = null, first = false } = {}) {
+  // names: who sings it, if that's to change. A song borrowed from someone goes back if it isn't used,
+  // and one put back on the list to be sung again (again) comes off.
+  async function setSong(p, song, how, { names = null, first = false, again = false } = {}) {
     const plan = copyPlan(), singers = {};
     const old = plan.songs[p.id];
     if (old?.was && old.s !== song?.id && songs.some((s) => s.id === old.s && !s.played_at)) singers[old.s] = old.was;
     delete plan.songs[p.id];
+    const spare = old?.again && old.s !== song?.id
+      && songs.find((s) => s.id === old.s && !s.played_at && singersOf(s).some((n) => sameName(n, p.name)));
+    if (spare) {
+      delete singers[spare.id];
+      const { error } = await db.rpc("set_song_deleted", { p_song_id: spare.id, p_deleted: true, p_by: myName() || null, p_host_key: hostKey });
+      if (error) return toast("Couldn't save that. Try again.");
+      songs = songs.filter((s) => s !== spare);
+    }
     if (song) {
       const already = singersOf(song).some((n) => sameName(n, p.name));
       const change = names ?? (already ? null : [p.name]);
       plan.songs[p.id] = { s: song.id, how };
+      if (again || (old?.again && old.s === song.id)) plan.songs[p.id].again = true;
       if (old?.was && old.s === song.id) plan.songs[p.id].was = old.was;
       else if (change) plan.songs[p.id].was = song.singers ?? [];
       if (change) singers[song.id] = change;
@@ -2260,7 +2271,7 @@ async function viewParty(partyId) {
     spin({ people: [...new Set(people.map((p) => p.name))].sort((a, b) => a.localeCompare(b)), pickLabel: "Sing this next",
       onPick: (song, name) => setSong(personByName(name), song, "random", { first: true }) });
   }
-  // Pick any song for someone, from the list or from Apple Music.
+  // Pick any song for someone: one still to sing, one that's been sung, or one from Apple Music.
   function pickSong(p) {
     let found = [], findSeq = 0, saving = false;
     const close = () => { $overlay.remove(); document.removeEventListener("keydown", onKey); };
@@ -2275,13 +2286,23 @@ async function viewParty(partyId) {
         h("div", { class: "row r-top" }, h("p", { class: "eyebrow", text: `Pick a song for ${p.name}` }),
           h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕")),
         $find, $with, $rows));
-    const pickRow = (t, who, onclick) => h("button", { class: "pick-row", type: "button", disabled: !onclick, onclick }, cover(t.image),
+    const pickRow = (t, who, onclick) => h("button", { class: "pick-row", type: "button", onclick }, cover(t.image),
       h("span", { class: "track-text" }, h("span", { class: "t-title", text: t.title }), h("span", { class: "t-artist" }, t.artist, " · ", ...who)));
     async function choose(t, song) {
       if (saving) return;
       saving = true;
       $rows.classList.add("saving");
-      if (!song) {
+      const again = !!song?.played_at;
+      if (again) {
+        // A copy of its own, so the first singer and their score stay as they are.
+        const { data: id, error } = await db.rpc("sing_again", { p_party: partyId, p_host_key: hostKey, p_song_id: song.id, p_name: p.name });
+        await refresh();
+        song = songs.find((s) => s.id === id);
+        if (!song || error) {
+          saving = false; $rows.classList.remove("saving");
+          return toast("Couldn't add that song. Try again.");
+        }
+      } else if (!song) {
         const binned = deleted.find((s) => s.track_id === t.id);
         const { error } = binned ? await db.rpc("set_song_deleted", { p_song_id: binned.id, p_deleted: false })
           : { error: await insertSong(partyId, t, p.name) };
@@ -2294,23 +2315,32 @@ async function viewParty(partyId) {
         syncApple();
       }
       close();
-      setSong(p, song, "pick", { names: $with.value ? [p.name, $with.value] : null });
+      setSong(p, song, "pick", { names: $with.value ? [p.name, $with.value] : null, again });
     }
     function drawRows() {
       const q = norm($find.value);
       const mineFirst = (s) => (singersOf(s).some((n) => sameName(n, p.name)) ? 0 : 1);
-      const mine = songs.filter((s) => !s.played_at && norm(`${s.title}${s.artist}${singersOf(s).join("")}`).includes(q))
+      const fits = (s) => norm(`${s.title}${s.artist}${singersOf(s).join("")}`).includes(q);
+      const singerTags = (s) => nameTags(knownSingers(s).length ? knownSingers(s) : [ANYONE], false);
+      const mine = songs.filter((s) => !s.played_at && fits(s))
         .sort((a, b) => mineFirst(a) - mineFirst(b));
-      const more = found.filter((t) => !mine.some((s) => s.track_id === t.id));
+      // Latest first, each song once, and not if it's already waiting to be sung again.
+      const sung = songs.filter((s) => s.played_at && fits(s) && onList(s.track_id).played_at)
+        .sort((a, b) => b.played_at.localeCompare(a.played_at))
+        .filter((s, i, all) => all.findIndex((x) => x.track_id === s.track_id) === i);
+      const more = found.filter((t) => ![...mine, ...sung].some((s) => s.track_id === t.id));
       $rows.replaceChildren(
-        ...mine.map((s) => pickRow(s, nameTags(knownSingers(s).length ? knownSingers(s) : [ANYONE], false), () => choose(s, s))),
+        ...mine.map((s) => pickRow(s, singerTags(s), () => choose(s, s))),
+        ...(!mine.length && sung.length && !q ? [h("p", { class: "muted", text: "No songs left to sing." })] : []),
+        ...(sung.length ? [h("p", { class: "pick-label muted", text: "Already sung" })] : []),
+        ...sung.map((s) => pickRow(s, ["sung by ", ...singerTags(s)], () => choose(s, s))),
         ...(more.length ? [h("p", { class: "pick-label muted", text: "From Apple Music" })] : []),
         ...more.map((t) => {
           const on = onList(t.id);
-          return on ? pickRow(t, [on.played_at ? "sung already" : "on the playlist"], on.played_at ? null : () => choose(on, on))
+          return on ? pickRow(t, [on.played_at ? "already sung" : "on the playlist"], () => choose(on, on))
             : pickRow(t, ["not on the playlist yet"], () => choose(t, null));
         }),
-        ...(!mine.length && !more.length ? [h("p", { class: "muted", text: q ? "Nothing found yet." : "No songs left to sing. Search for one." })] : []));
+        ...(!mine.length && !sung.length && !more.length ? [h("p", { class: "muted", text: q ? "Nothing found yet." : "No songs left to sing. Search for one." })] : []));
     }
     const search = debounce(async () => {
       const q = $find.value.trim(), mine = ++findSeq;
@@ -2354,7 +2384,7 @@ async function viewParty(partyId) {
     const what = (t) => menu(`${t.p.name}'s song: ${t.song?.title ?? "none yet"}. Change song`, `turn-song ${t.song ? "" : "none"}`, [
       h("option", { value: "", selected: true, text: t.song?.title ?? "Add a song" }),
       t.how !== "next" ? h("option", { value: "next", text: "Their next on the playlist" }) : null,
-      h("option", { value: "random", text: "Random song…" }),
+      h("option", { value: "random", text: "🎰 Spin for a song…" }),
       h("option", { value: "pick", text: "Pick any song…" }),
       theirs(t).length ? h("optgroup", { label: `${t.p.name}'s other songs` }, theirs(t).map((s) => h("option", { value: String(s.id), text: s.title }))) : null,
     ], (v) => {
@@ -2565,7 +2595,8 @@ async function viewParty(partyId) {
       songsSeen = seen;
       if (sc) scores = sc;
       songs = data.filter((s) => !s.deleted_at);
-      deleted = data.filter((s) => s.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
+      // Not songs that are on the list anyway, such as a repeat the host changed their mind about.
+      deleted = data.filter((s) => s.deleted_at && !onList(s.track_id)).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
       renderList();
     }
   }

@@ -959,11 +959,11 @@ td > .turn-song { margin-left: -10px; }
   .turn-m .turn-cell { flex-direction: column; gap: 4px; }
   .turn-m .move-btn { height: 32px; }
 }
-.pick-rows { display: grid; gap: 2px; margin-top: 12px; }
+.pick-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 12px; }
 .pick-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.pick-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
-.pick-row:disabled { opacity: 0.5; cursor: default; }
+.pick-row:hover { background: rgba(255, 255, 255, 0.06); }
 .pick-row .t-title, .pick-row .t-artist { display: block; }
+.pick-row .t-artist { white-space: normal; }
 .pick-label { margin: 14px 8px 4px; font-size: 14px; }
 .pick-actions { margin-top: 16px; }
 .song-sheet .r-top + .field { margin-top: 12px; }
