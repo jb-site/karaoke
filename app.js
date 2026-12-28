@@ -2155,8 +2155,8 @@ async function viewParty(partyId) {
         wakeLock = await navigator.wakeLock?.request("screen").catch(() => null) ?? null;
       }
       if (party.apple_playlist_id) {
-        const r = await appleCall({ action: "order", party: partyId });
-        if (r.connected && r.playlist) appleOrder = r;
+        const { data: r } = await db.functions.invoke("apple-order", { body: { party: partyId } });
+        if (r?.connected && r.playlist) appleOrder = r;
       }
     } catch { /* keep the last order we had */ } finally { checkingNext = false; }
     if (seq !== routeSeq || tab !== "next") { wakeLock?.release().catch(() => {}); wakeLock = null; return; }
