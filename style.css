@@ -547,6 +547,7 @@ main .card { background: rgba(0, 0, 0, 0.5); }
   background: none; color: var(--muted); border: 1px dashed var(--line);
 }
 .pa-party.on { color: var(--pc); border: 1px solid var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); }
+.pa-try { margin-left: auto; }
 .pa-del { min-width: 70px; }
 @media (max-width: 760px) {
   .pa-row { grid-template-columns: 1fr auto; }
