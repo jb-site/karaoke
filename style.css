@@ -892,52 +892,73 @@ body.kids .switch-btn { font-size: 15px; padding: 12px 10px; }
 .kids-top .kids-place { font-size: 28px; }
 .kids-sung-head { margin: 26px 0 0; font-family: var(--sign); font-weight: 400; font-size: 22px; }
 
-/* Next up: read from across the room, so it takes the whole page and sizes to the screen */
+/* Next up: the next three in a row, then everyone's turn in a table */
 .on-next > .party-top, .on-next > .card { display: none; }
 .next-page[hidden] { display: none; }
-.next-list { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(12px, 2vh, 22px); }
+.next-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .next-song {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: start; column-gap: clamp(14px, 3vw, 32px);
-  padding: clamp(14px, 2.4vh, 26px) clamp(14px, 3vw, 32px); border-radius: var(--radius); border: 1px solid var(--line); background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+  border-radius: var(--radius); border: 1px solid var(--line); background: rgba(0, 0, 0, 0.45);
 }
-.next-when { grid-column: 1 / -1; margin-bottom: 8px; color: var(--muted); font-size: clamp(16px, 2.2vw, 22px); font-weight: 600; }
-.next-song .art { width: clamp(72px, 13vw, 132px); height: clamp(72px, 13vw, 132px); border-radius: 12px; font-size: 40px; }
+.next-song .art { width: 64px; height: 64px; border-radius: 10px; font-size: 28px; }
 .next-text { min-width: 0; overflow-wrap: anywhere; }
-.next-who { font-family: var(--sign); font-size: clamp(28px, 5vw, 52px); line-height: 1.12; }
+.next-when { color: var(--muted); font-size: 15px; font-weight: 600; }
+.next-who { font-family: var(--sign); font-size: 28px; line-height: 1.15; }
 .next-who .name-tag { display: inline-block; font-weight: 400; white-space: normal; }
-.next-title { margin-top: 6px; font-size: clamp(20px, 3.2vw, 34px); font-weight: 600; line-height: 1.2; }
-.next-artist { margin-top: 2px; color: var(--muted); font-size: clamp(16px, 2vw, 22px); }
-.next-song:first-child { border: 2px solid var(--pc); box-shadow: 0 0 26px color-mix(in srgb, var(--pc) 35%, transparent); }
+.next-title { margin-top: 2px; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.next-title.none, .turn-song.none { color: var(--muted); }
+.next-song:first-child { border: 2px solid var(--pc); box-shadow: 0 0 22px color-mix(in srgb, var(--pc) 35%, transparent); }
 .next-song:first-child .next-when { color: var(--accent); }
-.next-song:first-child .next-who { font-size: clamp(38px, 8vw, 84px); }
-.next-song:first-child .next-who .name-tag { text-shadow: 0 0 16px color-mix(in srgb, var(--pc) 60%, transparent); }
-.next-song:first-child .next-title { font-size: clamp(24px, 4.4vw, 46px); }
-.next-song:first-child .art { width: clamp(88px, 18vw, 190px); height: clamp(88px, 18vw, 190px); }
+.next-song:first-child .next-who .name-tag { text-shadow: 0 0 14px color-mix(in srgb, var(--pc) 60%, transparent); }
+@media (min-width: 760px) {
+  .next-list { grid-template-columns: 1.25fr 1fr 1fr; gap: 14px; }
+  .next-song { padding: 16px; }
+  .next-song .art { width: clamp(64px, 8vw, 92px); height: clamp(64px, 8vw, 92px); }
+  .next-who { font-size: clamp(26px, 3vw, 36px); }
+  .next-title { font-size: clamp(18px, 1.9vw, 22px); }
+  .next-song:first-child .next-who { font-size: clamp(32px, 4vw, 48px); }
+  .next-song:first-child .next-title { font-size: clamp(20px, 2.2vw, 26px); }
+}
 .next-empty { padding: 15vh 0; text-align: center; color: var(--muted); font-size: clamp(22px, 4vw, 36px); }
 .next-note { margin: 16px 0 0; text-align: center; color: var(--muted); font-size: 15px; }
-/* A wide, short screen (iPad on its side, laptop, TV): the first song across the top, the other two side by side. */
-@media (min-width: 900px) and (orientation: landscape) {
-  .next-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .next-song:first-child { grid-column: 1 / -1; }
-  .next-song:not(:first-child) .next-who { font-size: clamp(28px, 3.8vw, 46px); }
-  .next-song:not(:first-child) .next-title { font-size: clamp(20px, 2.6vw, 32px); }
+.party-page .turns-card { margin-top: 16px; }
+.turns { width: 100%; margin-top: 8px; border-collapse: collapse; table-layout: fixed; }
+.turns th { padding: 6px 8px; text-align: left; color: var(--muted); font-size: 14px; font-weight: 600; }
+.turns th:first-child { width: 36px; }
+.turns th:nth-child(2) { width: 38%; }
+.turns th:nth-child(4) { width: 108px; }
+.turns td { padding: 7px 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.turn-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.turn-cell { display: flex; align-items: center; gap: 10px; }
+.turn-p { font-size: 18px; font-weight: 600; }
+.turn-menu {
+  width: 100%; min-width: 0; min-height: 40px; padding: 4px 28px 4px 10px; border: 1px solid transparent; border-radius: 10px; color: var(--text); font: inherit;
+  text-overflow: ellipsis; cursor: pointer; appearance: none; -webkit-appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239a9ab0' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center / 11px;
 }
-
-/* Next up: the host's controls, and what to move in Music */
-.next-song:has(.next-move) { grid-template-columns: auto minmax(0, 1fr) auto; }
-.next-move { display: grid; gap: 8px; }
-.move-btn { width: 46px; height: 46px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); background: none; color: var(--text); font-size: 16px; cursor: pointer; }
+.turn-menu:hover { border-color: rgba(255, 255, 255, 0.18); }
+.turn-menu option, .turn-menu optgroup { color: var(--text); background: var(--card-solid); }
+td > .turn-song { margin-left: -10px; }
+.turn-who { color: var(--pc); font-weight: 600; }
+.move-btn { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: none; color: var(--text); font-size: 14px; cursor: pointer; }
 .move-btn:disabled { opacity: 0.25; cursor: default; }
-.move-btn:focus-visible, .pick-row:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
-.next-actions { justify-content: center; margin-top: 18px; }
-.tab-count.alert { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
-.music-todo { margin-bottom: 18px; padding: 18px 22px; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); }
-.music-todo h2 { margin: 0 0 6px; font-size: 24px; font-weight: 800; }
-.music-todo ol { margin: 0; padding-left: 1.4em; font-size: 20px; line-height: 1.4; }
-.music-todo ol.one { list-style: none; padding: 0; }
-.music-todo p { margin: 6px 0 12px; }
-.music-todo .btn-dark { background: var(--accent-ink); color: #fff; }
-.music-todo .linkish { color: var(--accent-ink); min-height: 40px; }
+.move-btn:focus-visible, .pick-row:focus-visible, .turn-menu:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+.sitting { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
+/* Phone: keep singer and song side by side, with the arrows on top of each other. */
+@media (max-width: 560px) {
+  .party-page .turns-card { padding: 16px 10px; }
+  .turns th:first-child { width: 24px; }
+  .turns th:nth-child(2) { width: 36%; }
+  .turn-p .avatar { display: none; }
+  .turns th:nth-child(4) { width: 44px; }
+  .turns td, .turns th { padding-left: 3px; padding-right: 3px; }
+  .turn-p { font-size: 16px; }
+  .turn-p .turn-cell { gap: 4px; }
+  .turn-menu { padding: 4px 18px 4px 4px; background-position: right 4px center; font-size: 16px; }
+  td > .turn-song { margin-left: -4px; }
+  .turn-m .turn-cell { flex-direction: column; gap: 4px; }
+  .turn-m .move-btn { height: 32px; }
+}
 .pick-rows { display: grid; gap: 2px; margin-top: 12px; }
 .pick-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .pick-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
@@ -947,25 +968,4 @@ body.kids .switch-btn { font-size: 15px; padding: 12px 10px; }
 .pick-actions { margin-top: 16px; }
 .song-sheet .r-top + .field { margin-top: 12px; }
 .song-sheet .field + .field { margin-top: 10px; }
-@media (min-width: 900px) {
-  .music-todo { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; padding: 14px 22px; }
-  .music-todo > * { grid-column: 1; }
-  .music-todo > .row { grid-column: 2; grid-row: 1 / span 3; flex-direction: column; }
-  .music-todo p { margin-bottom: 0; }
-}
-.next-title.none { color: var(--muted); }
-.next-how { grid-column: 1 / -1; gap: 10px 16px; margin-top: 14px; }
-.next-how .seg { border: 1px solid var(--line); }
-.next-how .seg-btn { min-height: 40px; }
-.sit-out { min-height: 40px; }
-.party-page .later { margin-top: 20px; }
-.later-list { list-style: none; margin: 8px 0 0; padding: 0; }
-.later-turn { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-.later-turn:first-child { border-top: 0; }
-.later-who { font-family: var(--sign); font-size: 22px; }
-.later-who .name-tag { font-weight: 400; }
-.later-btns { display: flex; align-items: center; gap: 6px; }
-.later-btns .move-btn { width: 40px; height: 40px; }
-@media (max-width: 560px) { .later-turn { flex-wrap: wrap; } .later-btns { flex-basis: 100%; justify-content: flex-end; } }
-.sitting { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
 .pick-rows.saving { opacity: 0.5; pointer-events: none; }
