@@ -3,7 +3,7 @@ import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
 import { LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
 import { KIDS_VIBES, KIDS_IDEAS, kidsViews } from "./kids.js";
-import { movesFor } from "./nextup.js";
+import { lastSang, movesFor, planOf, turnsFor } from "./nextup.js";
 import { RATINGS, ratingOf, showScore, plural, scoring } from "./scores.js";
 
 // ---------- helpers ----------
@@ -758,8 +758,8 @@ const APPLE_ADDED = "Apple Music";
 
 // ---------- taking turns ----------
 // Everyone sings once before anyone sings twice. Sung songs (played_at) stay at the top. Each round goes in the order people
-// first appear on the list; a duet uses up a turn for each of its singers. `front` is the host's choice from Next up:
-// song ids that go before everyone else's, and count as turns.
+// first appear on the list; a duet uses up a turn for each of its singers. `front` is the songs of the turns
+// on Next up: song ids that go first, and count as turns.
 function turnOrder(songs, front = []) {
   const k = (n) => n.trim().toLowerCase();
   const first = new Map();
@@ -1057,7 +1057,7 @@ async function viewParty(partyId) {
   }
 
   const [{ data: party, error: pErr }, hostCheck] = await Promise.all([
-    db.from("parties").select("id, name, kids, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until, next_order, next_settled").eq("id", partyId).maybeSingle(),
+    db.from("parties").select("id, name, kids, spotify_playlist_id, apple_playlist_id, apple_playlist_url, apple_tracking_until, next_plan").eq("id", partyId).maybeSingle(),
     hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
   ]);
   if (seq !== routeSeq) return; // switched user while this was loading
@@ -1233,7 +1233,7 @@ async function viewParty(partyId) {
     const extra = tracks.filter((id) => !live.has(id));
     // Order only matters for songs still to sing.
     const left = new Set(todo.map(catId).filter(Boolean));
-    const want = turnOrder(songs, party.next_order).filter((s) => !s.played_at).map(catId).filter((id) => id && inApple.has(id));
+    const want = songOrder().filter((s) => !s.played_at).map(catId).filter((id) => id && inApple.has(id));
     const have = tracks.filter((id) => left.has(id));
     const outOfOrder = want.some((id, i) => have[i] !== id);
     return { waiting, extra, outOfOrder, count: tracks.length };
@@ -1407,7 +1407,7 @@ async function viewParty(partyId) {
     appleSyncing = true;
     if (loud) { apple.busy = true; apple.note = ""; renderApple(); }
     try {
-      const r = await appleCall({ action: "sync", party: partyId, force, order: turnOrder(songs, party.next_order).map((s) => s.id) });
+      const r = await appleCall({ action: "sync", party: partyId, force, order: songOrder().map((s) => s.id) });
       if (r.connected === false) {
         apple.connected = false;
         if (r.expired) apple.note = "Your Apple Music sign-in has expired. Connect again.";
@@ -1433,7 +1433,7 @@ async function viewParty(partyId) {
     if (!confirm("Make a new Apple Music playlist of the songs still to sing, in Taking turns order?\n\nApple doesn't let apps delete playlists, so the old one stays in your library. Delete it in the Music app if you like.")) return;
     apple.busy = true; apple.note = ""; renderApple();
     try {
-      const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: turnOrder(songs, party.next_order).map((s) => s.id) });
+      const r = await appleCall({ action: "fresh", party: partyId, hostKey, order: songOrder().map((s) => s.id) });
       if (r.connected === false) { apple.connected = false; return toast("Connect Apple Music first"); }
       const { data } = await db.from("parties").select("apple_playlist_id, apple_playlist_url").eq("id", partyId).maybeSingle();
       if (data) Object.assign(party, data);
@@ -2169,113 +2169,139 @@ async function viewParty(partyId) {
     return false;
   }
 
-  // --- Next up: the next few songs, big enough to read across a room ---
-  // Follows the Apple Music playlist's own order, since that's what plays on the night and the
-  // host can move songs around there. Without a playlist it's Taking turns order.
+  // --- Next up: whose turn it is, big enough to read across a room ---
+  // Goes by singer, in fair order (turnsFor in nextup.js). Each singer brings their song: their next
+  // one on the playlist, a random one, or one the host picks. The songs of the turns go to the front of
+  // Taking turns, and the host is told what to move so the Apple Music playlist matches.
   const NEXT_COUNT = 3;
   let appleOrder = null; // { playlist, tracks, removed } from the last check
   let nextSeen = null;
-  // The songs the host put first that are still to sing. Until the Apple playlist has been put in
-  // the same order by hand they win over it; after that (settled) the playlist is followed again.
-  const chosen = () => party.next_order.filter((id) => songs.some((s) => s.id === id && !s.played_at));
-  const pending = () => !party.next_settled && chosen().length > 0;
+  const nextTurns = () => {
+    // Songs taken out of the playlist in the Music app aren't offered as someone's next.
+    const gone = new Set(followsApple() ? appleOrder.removed : []);
+    return turnsFor({ songs, people: guests(), plan: planOf(party), singersOf, skip: (s) => gone.has(catId(s)) });
+  };
   const followsApple = () => !!appleOrder?.tracks.length && appleOrder.playlist === party.apple_playlist_id;
-  function nextSongs() {
-    const todo = turnOrder(songs, party.next_order).filter((s) => !s.played_at);
-    const follow = followsApple();
-    if (!follow) return { rows: todo, follow };
-    const place = new Map();
-    appleOrder.tracks.forEach((id, i) => { if (!place.has(id)) place.set(id, i); });
-    // Songs taken out of the playlist in the Music app won't play. Ones not in it yet go last.
-    const removed = new Set(appleOrder.removed);
-    const at = (s) => place.get(catId(s)) ?? Infinity;
-    const front = pending() ? chosen() : [];
-    const rows = [...front.map((id) => todo.find((s) => s.id === id)),
-      ...todo.filter((s) => !front.includes(s.id) && !removed.has(catId(s))).sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)))];
-    return { rows, follow };
-  }
+  const songOrder = () => turnOrder(songs, nextTurns().map((t) => t.song?.id));
 
-  // --- the host's controls. Everything edits the one list: party.next_order ---
+  // --- the host's controls. Everything edits the one plan ---
   let savingNext = 0;
-  async function saveNext(order) {
-    const before = [party.next_order, party.next_settled];
-    [party.next_order, party.next_settled] = [order, !order.length];
+  // singers: { song id: names } to change along with it.
+  async function savePlan(plan, singers = {}) {
+    // Drop what no longer counts, so the plan stays small.
+    const before = planOf(party);
+    plan.order = plan.order.filter((o) => guestIds.has(o.p) && lastOf(o.p) === o.last);
+    plan.songs = Object.fromEntries(Object.entries(plan.songs).filter(([, x]) => songs.some((s) => s.id === x.s && !s.played_at)));
+    party.next_plan = plan;
+    for (const s of songs) if (singers[s.id]) s.singers = singers[s.id];
+    songsSeen = null; // drawn ahead of the database, so redraw on the next load
     savingNext++;
     renderList();
-    const { error } = await db.rpc("set_next_order", { p_party: partyId, p_host_key: hostKey, p_order: order });
+    const { error } = await db.rpc("set_next_plan", { p_party: partyId, p_host_key: hostKey, p_plan: plan, p_singers: singers });
     savingNext--;
     if (error) {
-      [party.next_order, party.next_settled] = before;
-      renderList();
-      toast("Couldn't change the order. Try again.");
+      party.next_plan = before;
+      toast("Couldn't save that. Try again.");
+      await refresh();
       return false;
     }
     channel.send({ type: "broadcast", event: "next", payload: {} });
+    await refresh(); // in case a load from before the change landed in the meantime
     checkNext();
     return true;
   }
-  // Keep only as much of the new order as it takes: down to the last song that was moved, now or before.
-  function saveFront(list, last) {
-    const old = chosen();
-    list.forEach((s, i) => { if (old.includes(s.id)) last = Math.max(last, i); });
-    return saveNext(list.slice(0, last + 1).map((s) => s.id));
+  const lastOf = (id) => { const p = guests().find((x) => x.id === id); return p ? lastSang(songs, p.name, singersOf) : null; };
+  const copyPlan = () => JSON.parse(JSON.stringify(planOf(party)));
+  // Keep only as much of the new order as it takes: down to the last singer who was moved, now or before.
+  function frontOrder(turns, last) {
+    const old = planOf(party).order.filter((o) => lastOf(o.p) === o.last).map((o) => o.p);
+    turns.forEach((t, i) => { if (old.includes(t.p.id)) last = Math.max(last, i); });
+    return turns.slice(0, last + 1).map((t) => ({ p: t.p.id, last: lastOf(t.p.id) }));
   }
-  function moveNext(song, by) {
-    const list = nextSongs().rows;
-    const i = list.findIndex((s) => s.id === song.id), j = i + by;
-    if (i < 0 || !list[j]) return;
-    [list[i], list[j]] = [list[j], list[i]];
-    saveFront(list, Math.max(i, j));
+  function moveSinger(id, to) {
+    const turns = nextTurns();
+    const i = turns.findIndex((t) => t.p.id === id);
+    if (i < 0 || to < 0 || to >= turns.length) return;
+    turns.splice(to, 0, ...turns.splice(i, 1));
+    savePlan({ ...copyPlan(), order: frontOrder(turns, Math.max(i, to)) });
   }
-  // Put a song at the top, sung by these people.
-  async function singNext(id, names) {
-    const song = songs.find((s) => s.id === id && !s.played_at);
-    if (!song) return toast("That song's gone from the list");
-    const same = names.length === singersOf(song).length && names.every((n) => singersOf(song).some((x) => sameName(x, n)));
-    if (!same) {
-      const { error } = await db.rpc("set_next_singers", { p_party: partyId, p_host_key: hostKey, p_song_id: id, p_names: names });
-      if (error) return toast("Couldn't set who's singing. Try again.");
-      await Promise.all(names.map((n) => joinParty(partyId, n)));
-      await refresh();
+  function sitOut(p, out) {
+    const plan = copyPlan();
+    plan.out = plan.out.filter((x) => x !== p.id);
+    if (out) plan.out.push(p.id);
+    savePlan(plan);
+    toast(out ? `${p.name} is sitting out` : `${p.name} is back in`);
+  }
+  // Set what someone sings. song = null goes back to their next one on the playlist.
+  // names: who sings it, if that's to change. A song borrowed from someone goes back if it isn't used.
+  function setSong(p, song, how, { names = null, first = false } = {}) {
+    const plan = copyPlan(), singers = {};
+    const old = plan.songs[p.id];
+    if (old?.was && old.s !== song?.id && songs.some((s) => s.id === old.s && !s.played_at)) singers[old.s] = old.was;
+    delete plan.songs[p.id];
+    if (song) {
+      const already = singersOf(song).some((n) => sameName(n, p.name));
+      const change = names ?? (already ? null : [p.name]);
+      plan.songs[p.id] = { s: song.id, how };
+      if (old?.was && old.s === song.id) plan.songs[p.id].was = old.was;
+      else if (change) plan.songs[p.id].was = song.singers ?? [];
+      if (change) singers[song.id] = change;
     }
-    const list = nextSongs().rows.filter((s) => s.id !== id);
-    if (await saveFront([songs.find((s) => s.id === id) ?? song, ...list], 0)) toast(`Next: ${joinNames(names)} with ${song.title} 🎤`);
+    if (first) {
+      const turns = nextTurns();
+      const i = turns.findIndex((t) => t.p.id === p.id);
+      plan.order = frontOrder([i < 0 ? { p } : turns[i], ...turns.filter((_, j) => j !== i)], 0);
+    }
+    return savePlan(plan, singers);
   }
-  function spinNext() {
-    const todo = nextSongs().rows;
-    if (!todo.length) return toast("Add some songs first");
-    showRoulette({ songs: todo, people: everyone(), singersOf, h, cover, toast, colorOf, avatarOf,
-      onPick: (song, person) => singNext(song.id, singersOf(song).some((n) => sameName(n, person)) ? singersOf(song) : [person]) });
+  const spin = (opts) => showRoulette({ songs: songs.filter((s) => !s.played_at), singersOf, h, cover, toast, colorOf, avatarOf, ...opts });
+  const randomSong = (p) => spin({ people: [p.name], singer: p.name, pickLabel: "Sing this one", onPick: (song) => setSong(p, song, "random") });
+  function spinSinger() {
+    const people = nextTurns().flatMap((t) => t.with);
+    spin({ people: [...new Set(people.map((p) => p.name))].sort((a, b) => a.localeCompare(b)), pickLabel: "Sing this next",
+      onPick: (song, name) => setSong(personByName(name), song, "random", { first: true }) });
   }
-  // Pick any song, from the list or from Apple Music, and who sings it.
-  function chooseNext() {
-    let track = null; // the song picked: { song } from the list, or a search result
-    let names = [];
-    let found = [], findSeq = 0;
+  // Pick any song for someone, from the list or from Apple Music.
+  function pickSong(p) {
+    let found = [], findSeq = 0, saving = false;
     const close = () => { $overlay.remove(); document.removeEventListener("keydown", onKey); };
     const onKey = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
     const $find = h("input", { class: "field", type: "search", placeholder: "Song or artist", autocomplete: "off", "aria-label": "Find a song" });
+    const $with = h("select", { class: "field field-sm", "aria-label": "Duet with" }, h("option", { value: "", text: "No duet partner" }),
+      everyone().filter((n) => !sameName(n, p.name)).map((n) => h("option", { value: n, text: `Duet with ${n}` })));
     const $rows = h("div", { class: "pick-rows" });
-    const $other = h("input", { class: "field field-sm", placeholder: "Someone else", maxlength: "40", autocomplete: "off", enterkeyhint: "done", "aria-label": "Someone else singing",
-      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (addOther()) drawSingers(); } } });
-    const $body = h("div");
     const $overlay = h("div", { class: "overlay", onclick: (e) => { if (e.target === e.currentTarget) close(); } },
-      h("div", { class: "card profile song-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Choose what's next" }, $body));
-    const head = (text) => h("div", { class: "row r-top" }, h("p", { class: "eyebrow", text }),
-      h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕"));
+      h("div", { class: "card profile song-sheet", role: "dialog", "aria-modal": "true", "aria-label": `Pick a song for ${p.name}` },
+        h("div", { class: "row r-top" }, h("p", { class: "eyebrow", text: `Pick a song for ${p.name}` }),
+          h("button", { class: "r-close", type: "button", "aria-label": "Close", onclick: close }, "✕")),
+        $find, $with, $rows));
     const pickRow = (t, who, onclick) => h("button", { class: "pick-row", type: "button", disabled: !onclick, onclick }, cover(t.image),
       h("span", { class: "track-text" }, h("span", { class: "t-title", text: t.title }), h("span", { class: "t-artist" }, t.artist, " · ", ...who)));
-    function choose(t, song) {
-      track = { ...t, song };
-      names = song ? knownSingers(song).map(displayName) : [];
-      drawSingers();
+    async function choose(t, song) {
+      if (saving) return;
+      saving = true;
+      $rows.classList.add("saving");
+      if (!song) {
+        const binned = deleted.find((s) => s.track_id === t.id);
+        const { error } = binned ? await db.rpc("set_song_deleted", { p_song_id: binned.id, p_deleted: false })
+          : { error: await insertSong(partyId, t, p.name) };
+        await refresh();
+        song = onList(t.id);
+        if (!song || (error && error.code !== "23505")) {
+          saving = false; $rows.classList.remove("saving");
+          return toast("Couldn't add that song. Try again.");
+        }
+        syncApple();
+      }
+      close();
+      setSong(p, song, "pick", { names: $with.value ? [p.name, $with.value] : null });
     }
     function drawRows() {
       const q = norm($find.value);
-      const list = nextSongs().rows;
-      const extra = songs.filter((s) => !s.played_at && !list.includes(s)); // taken out in Music
-      const mine = [...list, ...extra].filter((s) => norm(`${s.title}${s.artist}${singersOf(s).join("")}`).includes(q));
+      const mineFirst = (s) => (singersOf(s).some((n) => sameName(n, p.name)) ? 0 : 1);
+      const mine = songs.filter((s) => !s.played_at && norm(`${s.title}${s.artist}${singersOf(s).join("")}`).includes(q))
+        .sort((a, b) => mineFirst(a) - mineFirst(b));
       const more = found.filter((t) => !mine.some((s) => s.track_id === t.id));
       $rows.replaceChildren(
         ...mine.map((s) => pickRow(s, nameTags(knownSingers(s).length ? knownSingers(s) : [ANYONE], false), () => choose(s, s))),
@@ -2294,113 +2320,86 @@ async function viewParty(partyId) {
       if (mine === findSeq) { found = got; drawRows(); }
     }, 350);
     $find.addEventListener("input", () => { drawRows(); search(); });
-    function drawSongs() {
-      $body.replaceChildren(head("Choose what's next"), $find, $rows);
-      drawRows();
-    }
-    const isPicked = (n) => names.some((x) => sameName(x, n));
-    function addOther() {
-      const n = $other.value.replace(/\s+/g, " ").trim();
-      if (!n) return true;
-      if (isAnyone(n) || sameName(n, APPLE_ADDED)) { toast("Pick a real name"); return false; }
-      if (!isPicked(n)) names.push(personByName(n)?.name ?? n);
-      $other.value = "";
-      return true;
-    }
-    function drawSingers() {
-      const all = [...everyone(), ...names.filter((n) => !everyone().some((x) => sameName(x, n)))];
-      $body.replaceChildren(head("Who's singing it?"),
-        h("div", { class: "row sheet-song" }, cover(track.image),
-          h("div", { class: "track-text" }, h("div", { class: "t-title", text: track.title }), h("div", { class: "t-artist", text: track.artist }))),
-        h("div", { class: "pick-people" }, all.map((n) => h("button", {
-          class: `person-chip ${isPicked(n) ? "on" : ""}`, type: "button", style: `--pc:${colorOf(n)}`, "aria-pressed": String(isPicked(n)),
-          onclick: () => { names = isPicked(n) ? names.filter((x) => !sameName(x, n)) : [...names, n]; drawSingers(); },
-        }, avatar(n, "sm"), n))),
-        $other,
-        h("div", { class: "row pick-actions" },
-          h("button", { class: "btn btn-accent", type: "button", onclick: (e) => save(e.currentTarget) }, "Sing this next"),
-          h("button", { class: "btn btn-ghost", type: "button", onclick: drawSongs }, "Back")));
-    }
-    async function save(btn) {
-      if (!addOther()) return;
-      if (!names.length) return toast("Pick who's singing");
-      if (names.length > 10) return toast("Ten singers at most");
-      btn.disabled = true;
-      btn.textContent = "Saving…";
-      let song = track.song;
-      if (!song) {
-        const binned = deleted.find((s) => s.track_id === track.id);
-        const { error } = binned ? await db.rpc("set_song_deleted", { p_song_id: binned.id, p_deleted: false })
-          : { error: await insertSong(partyId, track, names[0]) };
-        await refresh();
-        song = onList(track.id);
-        if (!song || (error && error.code !== "23505")) { drawSingers(); return toast("Couldn't add that song. Try again."); }
-        syncApple();
-      }
-      close();
-      singNext(song.id, names);
-    }
-    drawSongs();
+    drawRows();
     document.body.append($overlay);
   }
 
-  // What to move in the Music app so it plays in the order shown here. null = nothing to do.
+  // What to move in the Music app so the next few songs play in this order. null = nothing to do.
+  let orderFailed = false;
   function musicMoves() {
-    if (!isHost || !party.apple_playlist_id || !pending()) return null;
-    if (!followsApple()) return { steps: [], unknown: true };
+    if (!isHost || !party.apple_playlist_id) return null;
+    const want = nextTurns().slice(0, NEXT_COUNT).map((t) => t.song?.id).filter(Boolean);
+    if (!want.length) return null;
+    if (!followsApple()) return orderFailed ? { steps: [], want } : null;
     const byCat = new Map(songs.filter((s) => !s.played_at && catId(s)).map((s) => [catId(s), s.id]));
     const have = [...new Set(appleOrder.tracks.map((id) => byCat.get(id)).filter(Boolean))];
-    const steps = movesFor(chosen(), have);
-    return steps.length ? { steps, unknown: false } : null;
+    const steps = movesFor(want, have);
+    return steps.length ? { steps, want } : null;
   }
-  function musicBanner(moves) {
+  function musicBanner({ steps, want }) {
     const title = (id) => h("strong", { text: `“${songs.find((s) => s.id === id)?.title ?? "that song"}”` });
     const where = (m) => (m.below ? [" to just below ", title(m.below)] : m.above ? [" to just above ", title(m.above)] : [" to the playlist"]);
     const gone = (m) => m.missing && appleOrder.removed.includes(catId(songs.find((s) => s.id === m.id)));
     const link = applePlaylistLink(party);
     return h("section", { class: "music-todo", role: "alert" },
       h("h2", { text: "Now move it in Music too" }),
-      moves.unknown ? h("p", {}, "Put these first in the Apple Music playlist: ", ...chosen().flatMap((id, i) => [i ? ", then " : "", title(id)]))
-        : h("ol", { class: moves.steps.length === 1 ? "one" : "" }, moves.steps.map((m) => h("li", {},
+      !steps.length ? h("p", {}, "Make sure these are next in the Apple Music playlist: ", ...want.flatMap((id, i) => [i ? ", then " : "", title(id)]))
+        : h("ol", { class: steps.length === 1 ? "one" : "" }, steps.map((m) => h("li", {},
           gone(m) || !m.above && !m.below ? "Add " : "Move ", title(m.id), ...where(m),
           m.missing && !gone(m) ? " (it's being added at the bottom)" : ""))),
       h("p", { class: "small", text: "The music plays in the Music app's order, and this site can't change it. This goes away once they match." }),
-      h("div", { class: "row wrap" },
-        link ? h("a", { class: "btn btn-sm btn-dark", href: link, target: "_blank", rel: "noopener" }, "Open the playlist") : null,
-        h("button", { class: "linkish", type: "button", onclick: () => saveNext([]) }, "Undo, and use Music's order")));
+      link ? h("div", { class: "row wrap" },
+        h("a", { class: "btn btn-sm btn-dark", href: link, target: "_blank", rel: "noopener" }, "Open the playlist")) : null);
   }
   function renderNext() {
-    const { rows: queue, follow } = nextSongs();
-    const rows = queue.slice(0, NEXT_COUNT);
+    const turns = nextTurns();
     const moves = musicMoves();
-    $toMove.hidden = !moves;
+    const out = isHost ? guests().filter((p) => planOf(party).out.includes(p.id)) : [];
+    $toMove.hidden = !moves || !tracking(); // before the night the order is still changing, so no nudge
     const askStart = isHost && !!party.apple_playlist_id && !tracking();
+    const look = (p) => [p.id, p.name, p.color, p.avatar];
     // Redraw only on a change, so the screen never flickers.
-    const seen = JSON.stringify([follow, pending(), askStart, apple.busy, moves, moves && songs.map((s) => s.title), queue.length > NEXT_COUNT, rows.map((s) => [s.id, s.title, s.artist, s.image,
-      knownSingers(s).map((n) => [displayName(n), colorOf(n), avatarOf(n)])])]);
+    const seen = JSON.stringify([askStart, apple.busy, moves, moves && songs.map((s) => s.title), out.map(look), songs.length > 0,
+      turns.map((t) => [look(t.p), t.how, t.with.map(look), t.song && [t.song.id, t.song.title, t.song.artist, t.song.image, knownSingers(t.song)]])]);
     if (seen === nextSeen) return;
     nextSeen = seen;
+    const names = (t) => nameTags(t.song ? knownSingers(t.song) : [t.p.name]);
+    const arrow = (t, to, label, text) => h("button", { class: "move-btn", type: "button", disabled: to < 0 || to >= turns.length,
+      "aria-label": `Move ${t.p.name} ${label}`, title: `Move ${label}`, onclick: () => moveSinger(t.p.id, to) }, text);
+    const how = (t, v, label, onclick) => h("button", { class: `seg-btn ${t.song && t.how === v ? "on" : ""}`, type: "button",
+      "aria-pressed": String(!!t.song && t.how === v), onclick }, label);
+    const sit = (t) => h("button", { class: "linkish quiet sit-out", type: "button", onclick: () => sitOut(t.p, true) }, t.with.length > 1 ? `Sit ${t.p.name} out` : "Sit out");
+    const big = (t, i) => h("li", { class: "next-song", style: `--pc:${t.p.color}` },
+      h("span", { class: "next-when", text: ["Next", "Then", "After that"][i] }),
+      cover(t.song?.image),
+      h("div", { class: "next-text" },
+        h("div", { class: "next-who" }, ...names(t)),
+        t.song ? h("div", { class: "next-title", text: t.song.title }) : h("div", { class: "next-title none", text: "No song yet" }),
+        t.song ? h("div", { class: "next-artist", text: t.song.artist }) : null),
+      isHost ? h("div", { class: "next-move" }, arrow(t, i - 1, "up", "▲"), arrow(t, i + 1, "down", "▼")) : null,
+      isHost ? h("div", { class: "row wrap next-how" },
+        h("div", { class: "seg", role: "group", "aria-label": `${t.p.name}'s song` },
+          how(t, "next", "Their next", () => (t.how === "next" && !t.song ? toast(`${t.p.name} has no songs left on the playlist`) : setSong(t.p, null))),
+          how(t, "random", "Random", () => randomSong(t.p)),
+          how(t, "pick", "Pick", () => pickSong(t.p))), sit(t)) : null);
+    const small = (t, i) => h("li", { class: "later-turn" },
+      h("span", { class: "num", text: String(i + 1) }),
+      h("div", { class: "track-text" }, h("div", { class: "later-who" }, ...names(t)),
+        h("div", { class: "t-artist", text: t.song ? t.song.title : "No song yet" })),
+      isHost ? h("div", { class: "later-btns" }, sit(t), arrow(t, 0, "to the top", "⤒"), arrow(t, i - 1, "up", "▲"), arrow(t, i + 1, "down", "▼")) : null);
     $nextPage.replaceChildren(...[
       moves ? musicBanner(moves) : null,
-      rows.length ? h("ol", { class: "next-list" }, rows.map((s, i) => {
-        const singers = knownSingers(s);
-        return h("li", { class: "next-song", style: `--pc:${colorOf(singers[0] ?? ANYONE)}` },
-          h("span", { class: "next-when", text: ["Next", "Then", "After that"][i] }),
-          cover(s.image),
-          h("div", { class: "next-text" },
-            h("div", { class: "next-who" }, ...nameTags(singers.length ? singers : [ANYONE])),
-            h("div", { class: "next-title", text: s.title }),
-            h("div", { class: "next-artist", text: s.artist })),
-          isHost ? h("div", { class: "next-move" },
-            h("button", { class: "move-btn", type: "button", disabled: !i, "aria-label": `Move ${s.title} up`, title: "Move up", onclick: () => moveNext(s, -1) }, "▲"),
-            h("button", { class: "move-btn", type: "button", disabled: !queue[i + 1], "aria-label": `Move ${s.title} down`, title: "Move down", onclick: () => moveNext(s, 1) }, "▼")) : null);
-      })) : h("p", { class: "next-empty", text: songs.length ? "Every song's been sung. Add another!" : "No songs yet. Be the first!" }),
-      isHost ? h("div", { class: "row wrap next-actions" },
-        h("button", { class: "btn btn-ghost", type: "button", onclick: spinNext }, "Spin for next"),
-        h("button", { class: "btn btn-ghost", type: "button", onclick: chooseNext }, "Choose what's next")) : null,
-      askStart ? h("p", { class: "next-note" }, "Tap Start the night and songs move along by themselves. ",
+      turns.length ? h("ol", { class: "next-list" }, turns.slice(0, NEXT_COUNT).map(big))
+        : h("p", { class: "next-empty", text: out.length ? "Everyone's sitting out." : "Nobody's joined this party yet." }),
+      isHost && turns.length ? h("div", { class: "row wrap next-actions" },
+        h("button", { class: "btn btn-ghost", type: "button", onclick: spinSinger }, "Spin for who's next")) : null,
+      askStart ? h("p", { class: "next-note" }, "Tap Start the night and turns move along by themselves. ",
         h("button", { class: "btn btn-ghost btn-sm", type: "button", disabled: apple.busy, onclick: () => setNight(true) }, "Start the night")) : null,
-      rows.length ? h("p", { class: "next-note", text: pending() ? "In the order you've chosen" : follow ? "In the Apple Music playlist's order" : "In Taking turns order" }) : null].filter(Boolean));
+      turns.length > NEXT_COUNT ? h("section", { class: "card later" }, h("h2", { text: "Later" }),
+        h("ol", { class: "later-list" }, turns.slice(NEXT_COUNT).map((t, i) => small(t, i + NEXT_COUNT)))) : null,
+      out.length ? h("section", { class: "sitting" }, h("span", { class: "muted", text: "Sitting out:" }),
+        out.map((p) => h("button", { class: "person-chip", type: "button", style: `--pc:${p.color}`, "aria-label": `Bring ${p.name} back`, onclick: () => sitOut(p, false) },
+          avatar(p, "sm"), p.name, h("span", { class: "muted", text: "Bring back" })))) : null].filter(Boolean));
   }
   // While Next up is showing: keep the order fresh and the screen awake.
   let wakeLock = null;
@@ -2408,7 +2407,7 @@ async function viewParty(partyId) {
   async function checkNext() {
     if (tab !== "next") {
       wakeLock?.release().catch(() => {}); wakeLock = null;
-      if (!isHost || !pending()) return; // keep checking for the host until Music matches
+      if (!isHost || !tracking()) return; // on the night, keep the host's reminder up to date on every tab
     }
     if (document.hidden || checkingNext) return;
     checkingNext = true;
@@ -2418,14 +2417,12 @@ async function viewParty(partyId) {
       }
       if (party.apple_playlist_id) {
         const { data: r } = await db.functions.invoke("apple-order", { body: { party: partyId } });
-        if (r?.connected && r.playlist) appleOrder = r;
-        if (r?.tracks?.length && isHost && pending() && !savingNext && !musicMoves()) {
-          const order = party.next_order;
-          const { error } = await db.rpc("settle_next_order", { p_party: partyId, p_host_key: hostKey, p_order: order });
-          if (!error && order === party.next_order) { party.next_settled = true; toast("Music is in the right order ✓"); }
-        }
+        orderFailed = !(r?.connected && r.playlist);
+        const had = musicMoves();
+        if (!orderFailed) appleOrder = r;
+        if (had?.steps.length && !orderFailed && !musicMoves()) toast("Music is in the right order ✓");
       }
-    } catch { /* keep the last order we had */ } finally { checkingNext = false; }
+    } catch { orderFailed = true; } finally { checkingNext = false; }
     if (seq !== routeSeq) return;
     if (tab !== "next") { wakeLock?.release().catch(() => {}); wakeLock = null; }
     renderNext();
@@ -2451,7 +2448,7 @@ async function viewParty(partyId) {
   function renderList() {
     $count.textContent = songs.length === 1 ? "1 song" : `${songs.length} songs`;
     for (const b of viewBtns) b.classList.toggle("on", b.dataset.v === view);
-    const turns = turnOrder(songs, party.next_order);
+    const turns = songOrder();
 
     const upNext = turns.filter((s) => !s.played_at);
     const toSing = songs.filter((s) => !s.played_at);
@@ -2566,7 +2563,7 @@ async function viewParty(partyId) {
     const [{ data, error }, { data: g }, { data: pa }, { data: sc }] = await Promise.all([
       db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
       db.from("party_guests").select("person_id").eq("party_id", partyId),
-      db.from("parties").select("apple_playlist_id, apple_playlist_url, apple_tracking_until, next_order, next_settled").eq("id", partyId).maybeSingle(),
+      db.from("parties").select("apple_playlist_id, apple_playlist_url, apple_tracking_until, next_plan").eq("id", partyId).maybeSingle(),
       db.from("scores").select("song_id, person_id, score").eq("party_id", partyId).order("song_id").order("person_id"),
     ]);
     if (pa && pa.apple_tracking_until !== party.apple_tracking_until) { party.apple_tracking_until = pa.apple_tracking_until; renderPlayed(); renderNext(); }
@@ -2577,8 +2574,8 @@ async function viewParty(partyId) {
       const seen = [...guestIds].sort((a, b) => a - b).join();
       if (seen !== guestsSeen) { guestsSeen = seen; renderGuests(); renderJoin(); renderAddAs(); }
     }
-    if (pa && !savingNext) { party.next_order = pa.next_order; party.next_settled = pa.next_settled; }
-    const seen = error ? songsSeen : JSON.stringify([data, sc, party.next_order, party.next_settled]);
+    if (pa && !savingNext) party.next_plan = pa.next_plan;
+    const seen = error ? songsSeen : JSON.stringify([data, sc, party.next_plan, [...guestIds]]);
     if (seen !== songsSeen) {
       songsSeen = seen;
       if (sc) scores = sc;
@@ -2596,7 +2593,7 @@ async function viewParty(partyId) {
     $syncBtn.textContent = "Working…";
     try {
       await refresh();
-      const { id, missing } = await syncPlaylist(party, turnOrder(songs, party.next_order), hostKey);
+      const { id, missing } = await syncPlaylist(party, songOrder(), hostKey);
       toast(missing ? `Spotify playlist updated. ${missing === 1 ? "1 song isn't" : `${missing} songs aren't`} on Spotify.` : "Spotify playlist is up to date ✓");
       $openSpotify.href = `https://open.spotify.com/playlist/${id}`;
       $openSpotify.hidden = false;
