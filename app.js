@@ -1463,12 +1463,18 @@ async function viewParty(partyId) {
   const $vibeChips = h("div", { class: "vibe-chips" });
   const $ideaTitle = h("h3", { class: "idea-title" });
   const $ideaMore = h("button", { class: "btn btn-ghost idea-more", type: "button", onclick: () => loadIdeas() }, "Give me more");
-  const tabBtns = [["vibe", "By vibe"], ["like", "Like tonight's songs"]].map(([v, label]) =>
+  // Apple Music's own Sing playlists: shelves to browse, or the songs in the one that's open.
+  const SING_PAGE = 20;
+  const $singShelves = h("div", { class: "sing-shelves" });
+  const $singList = h("div", { class: "sing-list", hidden: true });
+  const $sing = h("div", { class: "sing", hidden: true }, $singShelves, $singList);
+  let singOpen = null; // { playlist, tracks (null while loading), failed, shown }
+  const tabBtns = [["vibe", "By vibe"], ["sing", "Apple Sing"], ["like", "Like tonight's songs"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { ideasTab = v; loadIdeas(); } }, label));
   const $ideas = h("div", { class: "ideas", hidden: true },
     party.kids ? null : h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
     $vibeChips,
-    $ideaTitle, $ideaNote, $ideaGrid, $ideaMore);
+    $ideaTitle, $ideaNote, $ideaGrid, $ideaMore, $sing);
   const $ideasBtn = h("button", { class: "linkish quiet", type: "button", "aria-expanded": "false",
     onclick: () => {
       ideasOpen = !ideasOpen;
@@ -1544,8 +1550,63 @@ async function viewParty(partyId) {
       addButton(track));
   }
 
+  const askSing = async (body) => {
+    const { data, error } = await db.functions.invoke("apple-ideas", { body });
+    if (error) throw error;
+    return data;
+  };
+
+  async function loadShelves() {
+    if ($singShelves.children.length && !$singShelves.dataset.failed) return;
+    delete $singShelves.dataset.failed;
+    $singShelves.replaceChildren(h("p", { class: "muted small", text: "Finding playlists…" }));
+    try {
+      const { groups } = await askSing({ action: "sing" });
+      if (!groups?.length) throw new Error("no playlists");
+      $singShelves.replaceChildren(...groups.map((g) => h("section", { class: "sing-shelf", "aria-label": g.name },
+        h("h3", { class: "idea-title", text: g.name }),
+        h("div", { class: "sing-row" }, g.playlists.map((p) => h("button", { class: "sing-tile", type: "button", onclick: () => openSing(p) },
+          cover(p.image), h("span", { class: "sing-name", text: p.name })))))));
+    } catch {
+      $singShelves.dataset.failed = "1";
+      $singShelves.replaceChildren(h("p", { class: "muted small", text: "Couldn't load the playlists just now. " },
+        h("button", { class: "linkish", type: "button", onclick: loadShelves }, "Try again")));
+    }
+  }
+
+  async function openSing(playlist) {
+    const mine = singOpen = { playlist, tracks: null, failed: false, shown: SING_PAGE };
+    renderSing();
+    $ideas.scrollIntoView({ block: "start" });
+    try {
+      const { tracks } = await askSing({ action: "songs", id: playlist.id });
+      if (!tracks?.length) throw new Error("no songs");
+      mine.tracks = tracks;
+    } catch { mine.failed = true; }
+    if (singOpen === mine) renderSing();
+  }
+
+  function renderSing() {
+    $singShelves.hidden = !!singOpen;
+    $singList.hidden = !singOpen;
+    if (!singOpen) return;
+    const { playlist, tracks, failed, shown } = singOpen;
+    $singList.replaceChildren(
+      h("button", { class: "linkish", type: "button", onclick: () => { singOpen = null; renderSing(); $ideas.scrollIntoView({ block: "start" }); } }, "← All playlists"),
+      h("h3", { class: "idea-title", text: playlist.name }),
+      h("div", { class: "grid2" }, tracks ? tracks.slice(0, shown).map((t) => trackRow(t, true))
+        : h("p", { class: "muted small", text: failed ? "Couldn't load the songs just now. " : "Finding songs…" },
+          failed ? h("button", { class: "linkish", type: "button", onclick: () => openSing(playlist) }, "Try again") : null)),
+      tracks && tracks.length > shown ? h("button", { class: "btn btn-ghost idea-more", type: "button",
+        onclick: () => { singOpen.shown += SING_PAGE; renderSing(); } }, `Show more (${tracks.length - shown} left)`) : "");
+  }
+
   function renderIdeas() {
     tabBtns.forEach((b) => b.classList.toggle("on", b.dataset.v === ideasTab));
+    const sing = ideasTab === "sing";
+    $sing.hidden = !sing;
+    $ideaTitle.hidden = $ideaGrid.hidden = sing;
+    if (sing) { $vibeChips.hidden = $ideaNote.hidden = $ideaMore.hidden = true; renderSing(); return; }
     $vibeChips.hidden = ideasTab !== "vibe";
     // The chips stay put (rebuilding them would drop the tapped button and make the page jump).
     if (!$vibeChips.children.length) {
@@ -1598,6 +1659,8 @@ async function viewParty(partyId) {
 
   async function loadIdeas() {
     const seq = ++ideasSeq;
+    if (ideasTab === "sing") { renderIdeas(); loadShelves(); return; }
+    $ideaMore.hidden = false;
     const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3, party.kids ? KIDS_IDEAS : undefined) : likeTheList(songs, IDEA_COUNT * 3);
     likeKey = songs.map((s) => s.id).join();
     $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
@@ -1647,7 +1710,7 @@ async function viewParty(partyId) {
     if (!ideasOpen) return;
     // "Like tonight's songs" follows the list; otherwise just refresh the Add buttons.
     if (ideasTab === "like" && likeKey !== songs.map((s) => s.id).join()) loadIdeas();
-    else if (ideaRows.length) renderIdeas();
+    else if (ideasTab === "sing" || ideaRows.length) renderIdeas();
   }
 
   let searchSeq = 0;
