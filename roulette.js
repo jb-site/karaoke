@@ -1,5 +1,6 @@
 // Song roulette: a reel of names picks the singer, then an album-art cover flow picks the song.
 // Options: choose the singer yourself, and draw from all songs or just that singer's.
+// onPick(song, person): adds a "Sing this next" button to the result (used by Next up).
 
 const ROW = 64; // reel row height in px
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -121,7 +122,7 @@ function makeCoverFlow(h, cover) {
   return { el, show, spin };
 }
 
-export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf, avatarOf }) {
+export function openRoulette({ songs, people, singersOf, h, cover, toast, colorOf, avatarOf, onPick = null }) {
   if (!songs.length) return toast("Add some songs first");
   if (!people.length) return toast("Add some singers first");
   const isTheirs = (song, person) => {
@@ -131,7 +132,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
   };
 
   let chosenSinger = null; // null = random
-  let fromTheirs = false;
+  let fromTheirs = !!onPick; // for real, so don't hand someone's song to somebody else
   let spinning = false;
 
   // --- controls ---
@@ -194,7 +195,10 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
         h("div", { class: "r-label muted", text: "sings" }),
         h("div", { class: "r-song", text: song.title }),
         h("div", { class: "muted", text: song.artist }),
-        ...(note ? [h("p", { class: "small muted", text: note })] : []));
+        ...(note ? [h("p", { class: "small muted", text: note })] : []),
+        ...(onPick ? [h("button", { class: "btn btn-accent r-spin", type: "button", onclick: () => { close(); onPick(song, person); } }, "Sing this next")] : []));
+      $spin.classList.toggle("btn-ghost", !!onPick);
+      $spin.classList.toggle("btn-accent", !onPick);
       $result.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
     } finally {
       spinning = false;

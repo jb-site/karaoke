@@ -922,3 +922,34 @@ body.kids .switch-btn { font-size: 15px; padding: 12px 10px; }
   .next-song:not(:first-child) .next-who { font-size: clamp(28px, 3.8vw, 46px); }
   .next-song:not(:first-child) .next-title { font-size: clamp(20px, 2.6vw, 32px); }
 }
+
+/* Next up: the host's controls, and what to move in Music */
+.next-song:has(.next-move) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.next-move { display: grid; gap: 8px; }
+.move-btn { width: 46px; height: 46px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); background: none; color: var(--text); font-size: 16px; cursor: pointer; }
+.move-btn:disabled { opacity: 0.25; cursor: default; }
+.move-btn:focus-visible, .pick-row:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+.next-actions { justify-content: center; margin-top: 18px; }
+.tab-count.alert { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+.music-todo { margin-bottom: 18px; padding: 18px 22px; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); }
+.music-todo h2 { margin: 0 0 6px; font-size: 24px; font-weight: 800; }
+.music-todo ol { margin: 0; padding-left: 1.4em; font-size: 20px; line-height: 1.4; }
+.music-todo ol.one { list-style: none; padding: 0; }
+.music-todo p { margin: 6px 0 12px; }
+.music-todo .btn-dark { background: var(--accent-ink); color: #fff; }
+.music-todo .linkish { color: var(--accent-ink); min-height: 40px; }
+.pick-rows { display: grid; gap: 2px; margin-top: 12px; }
+.pick-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pick-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.pick-row:disabled { opacity: 0.5; cursor: default; }
+.pick-row .t-title, .pick-row .t-artist { display: block; }
+.pick-label { margin: 14px 8px 4px; font-size: 14px; }
+.pick-actions { margin-top: 16px; }
+.song-sheet .r-top + .field { margin-top: 12px; }
+.song-sheet .pick-people + .field { margin-top: 12px; }
+@media (min-width: 900px) {
+  .music-todo { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; padding: 14px 22px; }
+  .music-todo > * { grid-column: 1; }
+  .music-todo > .row { grid-column: 2; grid-row: 1 / span 3; flex-direction: column; }
+  .music-todo p { margin-bottom: 0; }
+}
