@@ -3,7 +3,7 @@ import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
 import { LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
 import { KIDS_VIBES, KIDS_IDEAS, kidsViews } from "./kids.js";
-import { lastSang, movesFor, planOf, turnsFor } from "./nextup.js";
+import { lastSang, planOf, turnsFor } from "./nextup.js";
 import { RATINGS, ratingOf, showScore, plural, scoring } from "./scores.js";
 
 // ---------- helpers ----------
@@ -1112,9 +1112,8 @@ async function viewParty(partyId) {
   // sung, so scoring never gets in the way of finding songs.
   let tab = location.hash === "#next" ? "next" : "songs";
   const $toScore = h("span", { class: "tab-count", hidden: true });
-  const $toMove = h("span", { class: "tab-count alert", hidden: true, "aria-label": "Something to move in Music", text: "!" });
   const tabs = [["songs", "Songs"], ["next", "Next up"], ["scores", "Scores"]].map(([v, label]) =>
-    h("button", { class: "tab", type: "button", "data-v": v, onclick: () => showTab(v) }, label, v === "scores" ? $toScore : v === "next" ? $toMove : null));
+    h("button", { class: "tab", type: "button", "data-v": v, onclick: () => showTab(v) }, label, v === "scores" ? $toScore : null));
   const $tabs = h("nav", { class: "tabs", "aria-label": "Party pages", hidden: true }, tabs);
   function showTab(v) {
     tab = v;
@@ -2172,7 +2171,7 @@ async function viewParty(partyId) {
   // --- Next up: whose turn it is, big enough to read across a room ---
   // Goes by singer, in fair order (turnsFor in nextup.js). Each singer brings their song: their next
   // one on the playlist, a random one, or one the host picks. The songs of the turns go to the front of
-  // Taking turns, and the host is told what to move so the Apple Music playlist matches.
+  // Taking turns. The Apple Music playlist's own order has to be set by hand in the Music app.
   const NEXT_COUNT = 3;
   let appleOrder = null; // { playlist, tracks, removed } from the last check
   let nextSeen = null;
@@ -2324,82 +2323,71 @@ async function viewParty(partyId) {
     document.body.append($overlay);
   }
 
-  // What to move in the Music app so the next few songs play in this order. null = nothing to do.
-  let orderFailed = false;
-  function musicMoves() {
-    if (!isHost || !party.apple_playlist_id) return null;
-    const want = nextTurns().slice(0, NEXT_COUNT).map((t) => t.song?.id).filter(Boolean);
-    if (!want.length) return null;
-    if (!followsApple()) return orderFailed ? { steps: [], want } : null;
-    const byCat = new Map(songs.filter((s) => !s.played_at && catId(s)).map((s) => [catId(s), s.id]));
-    const have = [...new Set(appleOrder.tracks.map((id) => byCat.get(id)).filter(Boolean))];
-    const steps = movesFor(want, have);
-    return steps.length ? { steps, want } : null;
-  }
-  function musicBanner({ steps, want }) {
-    const title = (id) => h("strong", { text: `“${songs.find((s) => s.id === id)?.title ?? "that song"}”` });
-    const where = (m) => (m.below ? [" to just below ", title(m.below)] : m.above ? [" to just above ", title(m.above)] : [" to the playlist"]);
-    const gone = (m) => m.missing && appleOrder.removed.includes(catId(songs.find((s) => s.id === m.id)));
-    const link = applePlaylistLink(party);
-    return h("section", { class: "music-todo", role: "alert" },
-      h("h2", { text: "Now move it in Music too" }),
-      !steps.length ? h("p", {}, "Make sure these are next in the Apple Music playlist: ", ...want.flatMap((id, i) => [i ? ", then " : "", title(id)]))
-        : h("ol", { class: steps.length === 1 ? "one" : "" }, steps.map((m) => h("li", {},
-          gone(m) || !m.above && !m.below ? "Add " : "Move ", title(m.id), ...where(m),
-          m.missing && !gone(m) ? " (it's being added at the bottom)" : ""))),
-      h("p", { class: "small", text: "The music plays in the Music app's order, and this site can't change it. This goes away once they match." }),
-      link ? h("div", { class: "row wrap" },
-        h("a", { class: "btn btn-sm btn-dark", href: link, target: "_blank", rel: "noopener" }, "Open the playlist")) : null);
-  }
   function renderNext() {
     const turns = nextTurns();
-    const moves = musicMoves();
     const out = isHost ? guests().filter((p) => planOf(party).out.includes(p.id)) : [];
-    $toMove.hidden = !moves || !tracking(); // before the night the order is still changing, so no nudge
     const askStart = isHost && !!party.apple_playlist_id && !tracking();
     const look = (p) => [p.id, p.name, p.color, p.avatar];
-    // Redraw only on a change, so the screen never flickers.
-    const seen = JSON.stringify([askStart, apple.busy, moves, moves && songs.map((s) => s.title), out.map(look), songs.length > 0,
-      turns.map((t) => [look(t.p), t.how, t.with.map(look), t.song && [t.song.id, t.song.title, t.song.artist, t.song.image, knownSingers(t.song)]])]);
+    // The songs each singer could have instead, straight from the menu.
+    const theirs = (t) => songs.filter((s) => !s.played_at && s !== t.song && singersOf(s).some((n) => sameName(n, t.p.name)));
+    // Redraw only on a change, so the screen never flickers and open menus stay open.
+    const seen = JSON.stringify([askStart, apple.busy, party.apple_playlist_id, out.map(look),
+      turns.map((t) => [look(t.p), t.how, t.with.map(look), t.song && [t.song.id, t.song.title, t.song.artist, t.song.image, knownSingers(t.song)], theirs(t).map((s) => [s.id, s.title])])]);
     if (seen === nextSeen) return;
     nextSeen = seen;
-    const names = (t) => nameTags(t.song ? knownSingers(t.song) : [t.p.name]);
-    const arrow = (t, to, label, text) => h("button", { class: "move-btn", type: "button", disabled: to < 0 || to >= turns.length,
-      "aria-label": `Move ${t.p.name} ${label}`, title: `Move ${label}`, onclick: () => moveSinger(t.p.id, to) }, text);
-    const how = (t, v, label, onclick) => h("button", { class: `seg-btn ${t.song && t.how === v ? "on" : ""}`, type: "button",
-      "aria-pressed": String(!!t.song && t.how === v), onclick }, label);
-    const sit = (t) => h("button", { class: "linkish quiet sit-out", type: "button", onclick: () => sitOut(t.p, true) }, t.with.length > 1 ? `Sit ${t.p.name} out` : "Sit out");
-    const big = (t, i) => h("li", { class: "next-song", style: `--pc:${t.p.color}` },
-      h("span", { class: "next-when", text: ["Next", "Then", "After that"][i] }),
+    const singers = (t) => (t.song ? knownSingers(t.song) : [t.p.name]);
+    const card = (t, i) => h("li", { class: "next-song", style: `--pc:${t.p.color}` },
       cover(t.song?.image),
       h("div", { class: "next-text" },
-        h("div", { class: "next-who" }, ...names(t)),
-        t.song ? h("div", { class: "next-title", text: t.song.title }) : h("div", { class: "next-title none", text: "No song yet" }),
-        t.song ? h("div", { class: "next-artist", text: t.song.artist }) : null),
-      isHost ? h("div", { class: "next-move" }, arrow(t, i - 1, "up", "▲"), arrow(t, i + 1, "down", "▼")) : null,
-      isHost ? h("div", { class: "row wrap next-how" },
-        h("div", { class: "seg", role: "group", "aria-label": `${t.p.name}'s song` },
-          how(t, "next", "Their next", () => (t.how === "next" && !t.song ? toast(`${t.p.name} has no songs left on the playlist`) : setSong(t.p, null))),
-          how(t, "random", "Random", () => randomSong(t.p)),
-          how(t, "pick", "Pick", () => pickSong(t.p))), sit(t)) : null);
-    const small = (t, i) => h("li", { class: "later-turn" },
-      h("span", { class: "num", text: String(i + 1) }),
-      h("div", { class: "track-text" }, h("div", { class: "later-who" }, ...names(t)),
-        h("div", { class: "t-artist", text: t.song ? t.song.title : "No song yet" })),
-      isHost ? h("div", { class: "later-btns" }, sit(t), arrow(t, 0, "to the top", "⤒"), arrow(t, i - 1, "up", "▲"), arrow(t, i + 1, "down", "▼")) : null);
+        h("div", { class: "next-when", text: ["Next", "Then", "After that"][i] }),
+        h("div", { class: "next-who" }, ...nameTags(singers(t))),
+        h("div", { class: `next-title ${t.song ? "" : "none"}`, text: t.song?.title ?? "No song yet" })));
+
+    // The host's menus: choose who takes this turn, or what they sing.
+    const menu = (label, cls, options, act) => h("select", { class: `turn-menu ${cls}`, "aria-label": label,
+      onchange: (e) => { const v = e.target.value; e.target.value = ""; act(v); } }, options);
+    const who = (t, i) => menu(`Turn ${i + 1}: ${joinNames(singers(t))}. Change singer`, "turn-who", [
+      h("option", { value: "", selected: true, text: joinNames(singers(t)) }),
+      h("optgroup", { label: "Sing here instead" }, turns.filter((x) => x !== t).map((x) => h("option", { value: String(x.p.id), text: joinNames(singers(x)) }))),
+      h("option", { value: "out", text: `Sit ${t.p.name} out` }),
+    ], (v) => (v === "out" ? sitOut(t.p, true) : moveSinger(Number(v), i)));
+    const what = (t) => menu(`${t.p.name}'s song: ${t.song?.title ?? "none yet"}. Change song`, `turn-song ${t.song ? "" : "none"}`, [
+      h("option", { value: "", selected: true, text: t.song?.title ?? "Add a song" }),
+      t.how !== "next" ? h("option", { value: "next", text: "Their next on the playlist" }) : null,
+      h("option", { value: "random", text: "Random song…" }),
+      h("option", { value: "pick", text: "Pick any song…" }),
+      theirs(t).length ? h("optgroup", { label: `${t.p.name}'s other songs` }, theirs(t).map((s) => h("option", { value: String(s.id), text: s.title }))) : null,
+    ], (v) => {
+      if (v === "next") setSong(t.p, null);
+      else if (v === "random") randomSong(t.p);
+      else if (v === "pick") pickSong(t.p);
+      else setSong(t.p, songs.find((s) => s.id === Number(v)), "pick");
+    });
+    const arrow = (t, to, label, text) => h("button", { class: "move-btn", type: "button", disabled: to < 0 || to >= turns.length,
+      "aria-label": `Move ${t.p.name} ${label}`, title: `Move ${label}`, onclick: () => moveSinger(t.p.id, to) }, text);
+    const row = (t, i) => h("tr", { style: `--pc:${t.p.color}` },
+      h("td", { class: "turn-n", text: String(i + 1) }),
+      h("td", { class: "turn-p" }, h("div", { class: "turn-cell" }, avatar(t.p, "sm"), isHost ? who(t, i) : h("span", {}, ...nameTags(singers(t), false)))),
+      h("td", { class: "turn-s" }, isHost ? what(t) : h("span", { class: t.song ? "" : "muted", text: t.song?.title ?? "No song yet" })),
+      isHost ? h("td", { class: "turn-m" }, h("div", { class: "turn-cell" }, arrow(t, i - 1, "up", "▲"), arrow(t, i + 1, "down", "▼"))) : null);
+    const link = applePlaylistLink(party);
     $nextPage.replaceChildren(...[
-      moves ? musicBanner(moves) : null,
-      turns.length ? h("ol", { class: "next-list" }, turns.slice(0, NEXT_COUNT).map(big))
+      turns.length ? h("ol", { class: "next-list" }, turns.slice(0, NEXT_COUNT).map(card))
         : h("p", { class: "next-empty", text: out.length ? "Everyone's sitting out." : "Nobody's joined this party yet." }),
-      isHost && turns.length ? h("div", { class: "row wrap next-actions" },
-        h("button", { class: "btn btn-ghost", type: "button", onclick: spinSinger }, "Spin for who's next")) : null,
-      askStart ? h("p", { class: "next-note" }, "Tap Start the night and turns move along by themselves. ",
-        h("button", { class: "btn btn-ghost btn-sm", type: "button", disabled: apple.busy, onclick: () => setNight(true) }, "Start the night")) : null,
-      turns.length > NEXT_COUNT ? h("section", { class: "card later" }, h("h2", { text: "Later" }),
-        h("ol", { class: "later-list" }, turns.slice(NEXT_COUNT).map((t, i) => small(t, i + NEXT_COUNT)))) : null,
+      turns.length ? h("section", { class: "card turns-card" },
+        h("div", { class: "row wrap list-head" }, h("h2", { text: "Singing order" }),
+          isHost ? h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: spinSinger }, "Spin for who's next") : null),
+        h("table", { class: "turns" },
+          h("thead", {}, h("tr", {}, h("th", { scope: "col", "aria-label": "Turn" }), h("th", { scope: "col", text: "Singer" }), h("th", { scope: "col", text: "Song" }),
+            isHost ? h("th", { scope: "col", "aria-label": "Move" }) : null)),
+          h("tbody", {}, turns.map(row)))) : null,
       out.length ? h("section", { class: "sitting" }, h("span", { class: "muted", text: "Sitting out:" }),
         out.map((p) => h("button", { class: "person-chip", type: "button", style: `--pc:${p.color}`, "aria-label": `Bring ${p.name} back`, onclick: () => sitOut(p, false) },
-          avatar(p, "sm"), p.name, h("span", { class: "muted", text: "Bring back" })))) : null].filter(Boolean));
+          avatar(p, "sm"), p.name, h("span", { class: "muted", text: "Bring back" })))) : null,
+      askStart ? h("p", { class: "next-note" }, "Tap Start the night and turns move along by themselves. ",
+        h("button", { class: "btn btn-ghost btn-sm", type: "button", disabled: apple.busy, onclick: () => setNight(true) }, "Start the night")) : null,
+      isHost && link ? h("p", { class: "next-note" }, "Apple Music doesn't follow this order. Set it by hand in ",
+        h("a", { class: "linkish", href: link, target: "_blank", rel: "noopener" }, "your playlist"), ".") : null].filter(Boolean));
   }
   // While Next up is showing: keep the order fresh and the screen awake.
   let wakeLock = null;
@@ -2407,7 +2395,7 @@ async function viewParty(partyId) {
   async function checkNext() {
     if (tab !== "next") {
       wakeLock?.release().catch(() => {}); wakeLock = null;
-      if (!isHost || !tracking()) return; // on the night, keep the host's reminder up to date on every tab
+      return;
     }
     if (document.hidden || checkingNext) return;
     checkingNext = true;
@@ -2417,12 +2405,9 @@ async function viewParty(partyId) {
       }
       if (party.apple_playlist_id) {
         const { data: r } = await db.functions.invoke("apple-order", { body: { party: partyId } });
-        orderFailed = !(r?.connected && r.playlist);
-        const had = musicMoves();
-        if (!orderFailed) appleOrder = r;
-        if (had?.steps.length && !orderFailed && !musicMoves()) toast("Music is in the right order ✓");
+        if (r?.connected && r.playlist) appleOrder = r;
       }
-    } catch { orderFailed = true; } finally { checkingNext = false; }
+    } catch { /* keep the last answer we had */ } finally { checkingNext = false; }
     if (seq !== routeSeq) return;
     if (tab !== "next") { wakeLock?.release().catch(() => {}); wakeLock = null; }
     renderNext();
