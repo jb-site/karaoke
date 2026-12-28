@@ -276,7 +276,7 @@ export function kidsViews(ctx) {
       h("div", { class: "kids-tabs", role: "group", "aria-label": "Screens" }, tabs),
       $pick, $list, $scores, grownUps(`./?p=${partyId}&view=full`)));
 
-    const onList = (id) => songs.find((s) => s.track_id === id);
+    const onList = (id) => songs.find((s) => s.track_id === id && !s.played_at) ?? songs.find((s) => s.track_id === id);
 
     function songRow(track) {
       const there = onList(track.id);

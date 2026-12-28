@@ -138,7 +138,7 @@ export function openRoulette({ songs, people, singersOf, h, cover, toast, colorO
   // --- controls ---
   const $singerChips = h("div", { class: "r-chips", role: "radiogroup", "aria-label": "Who sings?" });
   function renderSingerChips() {
-    const opts = [[null, "🎲 Random"], ...people.map((p) => [p, p])];
+    const opts = [[null, "🎲 Surprise me"], ...people.map((p) => [p, p])];
     $singerChips.replaceChildren(...opts.map(([val, label]) => h("button", {
       class: `r-chip ${chosenSinger === val ? "on" : ""}`, type: "button", role: "radio",
       "aria-checked": String(chosenSinger === val),
