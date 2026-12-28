@@ -9,6 +9,8 @@
 //   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
 //   night    { party, hostKey, on }    start/stop marking songs as sung from recently played
 //   played   { party, hostKey? }       check recently played now, without the playlist sync
+//   order    { party }                 the synced playlist's tracks in their order right now, for
+//                                      Next up (follows songs moved or deleted in the Music app)
 //   info     { party }                 the party's playlists that still exist in Apple Music:
 //                                      the one being synced (with its tracks) and older copies
 //
@@ -191,6 +193,19 @@ async function knownCounts(party: string, playlistId: string) {
   const m = new Map<string, number>();
   for (const r of data ?? []) m.set(r.catalog_id, (m.get(r.catalog_id) ?? 0) + 1);
   return m;
+}
+
+// The order for Next up. Several screens can ask at once, so an answer is shared for a few seconds.
+const orderCache = new Map<string, { at: number; body: Record<string, unknown> }>();
+async function playlistOrder(party: string, playlistId: string, ut: string) {
+  const hit = orderCache.get(playlistId);
+  if (hit && Date.now() - hit.at < 8000) return hit.body;
+  const [tracks, known] = await Promise.all([playlistCatalogIds(playlistId, ut), knownCounts(party, playlistId)]);
+  const inApple = new Set(tracks);
+  // removed: songs that were in the playlist and have since been deleted in the Music app.
+  const body = { connected: true, playlist: playlistId, tracks, removed: [...known.keys()].filter((id) => !inApple.has(id)) };
+  orderCache.set(playlistId, { at: Date.now(), body });
+  return body;
 }
 
 async function remember(party: string, playlistId: string, ids: string[]) {
@@ -436,6 +451,11 @@ Deno.serve(async (req) => {
       const { latest, ...found } = await trackPlays(partyId, ut, party.apple_recent_snapshot, party.kids);
       // What the owner last listened to is only for the host.
       return json({ connected: true, tracking: true, ...found, ...(await isHost(partyId, hostKey) ? { latest } : {}) });
+    }
+
+    if (action === "order") {
+      if (!party.apple_playlist_id) return json({ connected: true, playlist: null, tracks: [], removed: [] });
+      return json(await playlistOrder(partyId, party.apple_playlist_id, ut));
     }
 
     if (action === "info") {
