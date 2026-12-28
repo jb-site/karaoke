@@ -1807,6 +1807,16 @@ async function viewParty(partyId) {
     refresh();
   }
 
+  // A song Apple Music played that nobody had picked: put it on the list to sing.
+  async function playlistFromPlayed(song, btn) {
+    btn.disabled = true;
+    const { error } = await db.rpc("set_song_played", { p_song_id: song.id, p_played: false });
+    if (error) { btn.disabled = false; return toast("Couldn't add that. Try again."); }
+    toast(`${song.title} is on the playlist 🎤`);
+    await refresh();
+    syncApple();
+  }
+
   // --- scores: anyone but the singers rates a sung song, 1 to 5 ---
   const { amSinger, canScore, myScore, scoreOf, standings } = scoring({
     me: () => me, people: () => people, scores: () => scores, singersOf, knownSingers, displayName });
@@ -2117,7 +2127,9 @@ async function viewParty(partyId) {
           // Once we know who sang it, that's the name to show.
           h("div", { class: "t-artist" }, s.artist, " · ",
             ...(s.played_at && knownSingers(s).length ? nameTags(knownSingers(s), false) : [nameTag(s.requested_by, false)])),
-          s.played_at ? h("div", { class: "sung-line" }, scorePill(s)) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
+          s.played_at ? h("div", { class: "sung-line" }, scorePill(s),
+            s.requested_by === APPLE_ADDED ? h("button", { class: "score-pill", type: "button", "aria-label": `Add ${s.title} to the playlist`,
+              onclick: (e) => playlistFromPlayed(s, e.currentTarget) }, "Add to playlist") : null) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
