@@ -844,6 +844,51 @@ const sideSwitch = (kids) => h("nav", { class: "side-switch", "aria-label": "Adu
   h("a", { href: "./?adults", class: kids ? "" : "on", "aria-current": kids ? null : "page", text: "Adults" }),
   h("a", { href: "./?kids", class: kids ? "on" : "", "aria-current": kids ? "page" : null, text: "Kids" }));
 
+// "Songs" on a new party form: start empty, or with the playlist from an earlier party.
+// Kids' parties can only reuse kids' parties, as other songs haven't been through their filter.
+function songsPicker({ kids = false, from = null } = {}) {
+  let options = [];
+  let isKids = kids;
+  const $select = h("select", { class: "field", "aria-label": "Songs to start with" });
+  const $note = h("p", { class: "muted small", hidden: true });
+  const el = h("div", { class: "songs-picker", hidden: true }, $select, $note);
+  const chosen = () => options.find((p) => p.id === $select.value) ?? null;
+  function draw(want = $select.value) {
+    const list = options.filter((p) => !isKids || p.kids);
+    $select.replaceChildren(h("option", { value: "", text: "Start with no songs" }),
+      ...list.map((p) => h("option", { value: p.id, text: `${p.name} (${p.songs === 1 ? "1 song" : `${p.songs} songs`})` })));
+    $select.value = list.some((p) => p.id === want) ? want : "";
+    el.hidden = !list.length && (kids || !options.length);
+    note();
+  }
+  function note() {
+    const p = chosen();
+    $note.textContent = p ? "Same songs and singers, none of them sung yet. The old party stays as it is."
+      : isKids && !kids ? "Kids' parties can only reuse songs from other kids' parties." : "";
+    $note.hidden = !$note.textContent;
+  }
+  $select.addEventListener("change", note);
+  const ready = db.rpc("reusable_parties").then(({ data }) => {
+    options = (data ?? []).filter((p) => (canSeeTests() || !isTestName(p.name)) && (isOwner() || !p.archived));
+    draw(from ?? "");
+    return chosen();
+  });
+  return {
+    el, ready, chosen,
+    setKids: (on) => { isKids = on; draw(); },
+    // Makes the party. Resolves to { id, host_key }, or null after saying what's wrong.
+    async create(name, kidsParty) {
+      const p = chosen();
+      // Songs from a test event carry test people's names, which only the owner should see.
+      if (p && isTestName(p.name) && !isTestName(name)) { toast("Songs from a test event: put \"test\" in the new name too"); return null; }
+      const { data, error } = await db.rpc("create_party", { p_name: name, p_kids: kidsParty, p_from: p?.id ?? null });
+      if (error || !data?.[0]) { toast("Couldn't create the party. Try again."); return null; }
+      store.set(`host:${data[0].id}`, data[0].host_key);
+      return data[0];
+    },
+  };
+}
+
 function viewLanding() {
   onPeopleChange = () => {};
   document.body.classList.add("landing");
@@ -852,6 +897,10 @@ function viewLanding() {
   const kidsBox = h("input", { type: "checkbox" });
   const kidsRow = h("label", { class: "kids-check" }, kidsBox,
     h("span", {}, "Kids' party", h("small", { text: "Their own look, songs and ideas" })));
+  // "Reuse this playlist" on a party page comes here with that party already picked.
+  const from = new URLSearchParams(location.search).get("from");
+  const picker = songsPicker({ from });
+  kidsBox.addEventListener("change", () => picker.setKids(kidsBox.checked));
   const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Start the party");
   const form = h("form", {
     class: "stack",
@@ -859,24 +908,32 @@ function viewLanding() {
       e.preventDefault();
       if (isTestName(input.value) && !canSeeTests()) return toast("Pick a name without \"test\" in it");
       btn.disabled = true;
-      const { data, error } = await db.rpc("create_party", { p_name: input.value.trim(), p_kids: kidsBox.checked });
+      const made = await picker.create(input.value.trim(), kidsBox.checked);
       btn.disabled = false;
-      if (error || !data?.[0]) return toast("Couldn't create the party. Try again.");
-      const { id, host_key } = data[0];
-      store.set(`host:${id}`, host_key);
-      location.assign(`./?p=${id}#host=${host_key}`);
+      if (made) location.assign(`./?p=${made.id}#host=${made.host_key}`);
     },
-  }, input, kidsRow, btn);
+  }, input, picker.el, kidsRow, btn);
 
   const $parties = h("div");
   const $archived = h("div");
+  const $new = h("section", { class: "card narrow new-party" }, h("h2", { class: "big", text: "Start a new party" }), form);
   $app.replaceChildren(
     neonHero(),
     sideSwitch(false),
     $parties,
-    h("section", { class: "card narrow new-party" }, h("h2", { class: "big", text: "Start a new party" }), form),
+    $new,
     $archived);
-  renderPartyList($parties, $archived);
+  const listed = renderPartyList($parties, $archived);
+  if (from) {
+    const stillHere = ((seq) => () => seq === routeSeq)(routeSeq);
+    // Once the list above has drawn, so it doesn't push the form out of view.
+    Promise.all([picker.ready, listed]).then(([p]) => {
+      if (!p || !stillHere()) return;
+      if (p.kids) { kidsBox.checked = true; picker.setKids(true); }
+      $new.scrollIntoView({ block: "center" });
+      input.focus({ preventScroll: true });
+    });
+  }
 }
 
 // Album art montage of up to 4 covers: 1 fills it, 2 side by side, 3 = one big + two stacked, 4 = a 2×2 grid.
@@ -1515,10 +1572,11 @@ async function viewParty(partyId) {
   let view = ["order", "submitter"].includes(store.get("view2")) ? store.get("view2") : "turns";
   const viewBtns = [["turns", "Taking turns"], ["order", "As added"], ["submitter", "Added by"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { view = v; store.set("view2", v); renderList(); } }, label));
+  const $reuse = h("a", { class: "btn btn-ghost btn-sm reuse-btn", href: `./?adults&from=${partyId}`, hidden: true }, "Reuse this playlist");
   const listCard = h("section", { class: "card list-card" },
     h("div", { class: "row wrap list-head" }, h("h2", { text: "The playlist" }),
       h("div", { class: "seg", role: "group", "aria-label": "Show songs" }, viewBtns)),
-    $list, $played, $deleted);
+    $list, $played, $deleted, $reuse);
 
   const $songsPage = h("div", { class: "party-grid" }, addCard, listCard);
   const $scoresPage = h("div", { class: "party-grid scores-page", hidden: true }, $rate, $board,
@@ -2256,7 +2314,7 @@ async function viewParty(partyId) {
     $deleted.open = deletedOpen;
     $deletedSummary.textContent = `Deleted (${deleted.length})`;
     $deletedList.replaceChildren(...deleted.map(deletedRow));
-
+    $reuse.hidden = !(isHost || isOwner()) || !songs.length;
 
     // Album art montage of up to 4 covers: 1 fills it, 2 side by side, 3 = one big + two stacked, 4 = a 2×2 grid.
     // Songs from the same album share a cover, so it's only shown once.
@@ -2501,7 +2559,7 @@ const kidsUI = kidsViews({
     if (!error) await joinParty(partyId, name);
     return error;
   },
-  joinParty, sideSwitch, setKid, whoList,
+  joinParty, sideSwitch, setKid, whoList, songsPicker,
   isOwnerName: (n) => key(n) === key(OWNER),
   me: () => me,
   people: () => people,
