@@ -1,6 +1,7 @@
 // Kids' parties: hand-picked song ideas, and the simpler screens kids see.
 // The songs here were chosen for their words, not just Apple's explicit label.
 
+import { planOf, turnsFor } from "./nextup.js";
 import { KIDS_RATINGS, ratingOf, showScore, scoring } from "./scores.js";
 
 export const KIDS_VIBES = [
@@ -239,7 +240,7 @@ export function kidsViews(ctx) {
   // ---------- a party: pick a song, or see the list ----------
   async function party(partyId) {
     const current = ctx.stillHere();
-    const { data: info, error } = await db.from("parties").select("id, name, apple_playlist_id, next_order").eq("id", partyId).maybeSingle();
+    const { data: info, error } = await db.from("parties").select("id, name, apple_playlist_id, next_plan").eq("id", partyId).maybeSingle();
     if (!current()) return;
     if (error || !info || (isTestName(info.name) && !canSeeTests())) {
       $app.replaceChildren(h("div", { class: "kids-page" }, sign(), h("section", { class: "card" },
@@ -253,6 +254,9 @@ export function kidsViews(ctx) {
     let vibe = null; // the idea tile that's open
     let ideas = [], ideaSeq = 0, results = null, searchSeq = 0; // results: null = not searching
     const live = () => songs.filter((s) => !s.deleted_at);
+    // The same order as Next up on the full page.
+    const songOrder = () => turnOrder(live(), turnsFor({ songs: live(), people: visiblePeople().filter((p) => guestIds.has(p.id)),
+      plan: planOf(info), singersOf }).map((t) => t.song?.id));
 
     const { canScore, myScore, scoreOf, standings } = scoring({
       me: () => ctx.me(), people: () => ctx.people(), scores: () => scores, singersOf, knownSingers, displayName });
@@ -424,7 +428,7 @@ export function kidsViews(ctx) {
     const isMine = (s) => sameName(s.requested_by, ctx.me()?.name ?? "");
 
     function renderList() {
-      const order = turnOrder(live(), info.next_order);
+      const order = songOrder();
       const next = order.filter((s) => !s.played_at);
       const done = order.filter((s) => s.played_at);
       const row = (s) => h("li", { class: `kids-song ${s.played_at ? "sung" : ""}` }, playCover(s),
@@ -479,13 +483,13 @@ export function kidsViews(ctx) {
       const [{ data, error }, { data: g }, { data: pa }, { data: sc }] = await Promise.all([
         db.from("songs").select("*").eq("party_id", partyId).order("created_at").order("id"),
         db.from("party_guests").select("person_id").eq("party_id", partyId),
-        db.from("parties").select("apple_playlist_id, next_order").eq("id", partyId).maybeSingle(),
+        db.from("parties").select("apple_playlist_id, next_plan").eq("id", partyId).maybeSingle(),
         db.from("scores").select("song_id, person_id, score").eq("party_id", partyId).order("song_id").order("person_id"),
       ]);
       if (!current()) return;
       if (g) guestIds = new Set(g.map((x) => x.person_id));
       if (pa) Object.assign(info, pa);
-      const now = error ? seen : JSON.stringify([data, sc, info.next_order]);
+      const now = error ? seen : JSON.stringify([data, sc, info.next_plan, [...guestIds]]);
       if (now === seen) return;
       seen = now;
       if (sc) scores = sc;
@@ -500,7 +504,7 @@ export function kidsViews(ctx) {
       if (syncing || !info.apple_playlist_id) return;
       syncing = true;
       try {
-        const r = await appleCall({ action: "sync", party: partyId, order: turnOrder(live(), info.next_order).map((s) => s.id) });
+        const r = await appleCall({ action: "sync", party: partyId, order: songOrder().map((s) => s.id) });
         if (r.pulled || r.sung) await refresh();
       } catch { /* the next one will catch up */ } finally { syncing = false; }
     }

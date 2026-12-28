@@ -946,10 +946,26 @@ body.kids .switch-btn { font-size: 15px; padding: 12px 10px; }
 .pick-label { margin: 14px 8px 4px; font-size: 14px; }
 .pick-actions { margin-top: 16px; }
 .song-sheet .r-top + .field { margin-top: 12px; }
-.song-sheet .pick-people + .field { margin-top: 12px; }
+.song-sheet .field + .field { margin-top: 10px; }
 @media (min-width: 900px) {
   .music-todo { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; padding: 14px 22px; }
   .music-todo > * { grid-column: 1; }
   .music-todo > .row { grid-column: 2; grid-row: 1 / span 3; flex-direction: column; }
   .music-todo p { margin-bottom: 0; }
 }
+.next-title.none { color: var(--muted); }
+.next-how { grid-column: 1 / -1; gap: 10px 16px; margin-top: 14px; }
+.next-how .seg { border: 1px solid var(--line); }
+.next-how .seg-btn { min-height: 40px; }
+.sit-out { min-height: 40px; }
+.party-page .later { margin-top: 20px; }
+.later-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.later-turn { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.later-turn:first-child { border-top: 0; }
+.later-who { font-family: var(--sign); font-size: 22px; }
+.later-who .name-tag { font-weight: 400; }
+.later-btns { display: flex; align-items: center; gap: 6px; }
+.later-btns .move-btn { width: 40px; height: 40px; }
+@media (max-width: 560px) { .later-turn { flex-wrap: wrap; } .later-btns { flex-basis: 100%; justify-content: flex-end; } }
+.sitting { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; }
+.pick-rows.saving { opacity: 0.5; pointer-events: none; }
