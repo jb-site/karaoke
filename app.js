@@ -1,7 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { CONFIG } from "./config.js";
 import { openRoulette as showRoulette } from "./roulette.js";
-import { VIBES, LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
+import { LEVELS, byVibe, likeTheList, sameSong, shuffle } from "./ideas.js";
 import { KIDS_VIBES, KIDS_IDEAS, kidsViews } from "./kids.js";
 import { RATINGS, ratingOf, showScore, plural, scoring } from "./scores.js";
 
@@ -1448,12 +1448,12 @@ async function viewParty(partyId) {
     enterkeyhint: "search", "aria-label": "Search songs",
   });
   const $results = h("div", { class: "results" });
-  // "Need ideas?": songs by vibe, or like the ones already on the list.
+  // "Need ideas?": Apple's Sing playlists, or songs like the ones already on the list.
   let ideasOpen = false;
-  let ideasTab = "vibe";
+  let ideasTab = party.kids ? "vibe" : "sing";
   const IDEA_COUNT = 8;
-  // Kids' parties only get ideas from our own hand-picked kids' list.
-  const vibes = party.kids ? KIDS_VIBES : VIBES;
+  // Kids' parties only get ideas from our own hand-picked kids' list, by vibe.
+  const vibes = KIDS_VIBES;
   let vibe = vibes.some((v) => v[0] === store.get("idea-vibe")) ? store.get("idea-vibe") : vibes[0][0];
   let ideaRows = []; // [{ track, idea, because }]
   let ideasSeq = 0;
@@ -1469,7 +1469,7 @@ async function viewParty(partyId) {
   const $singList = h("div", { class: "sing-list", hidden: true });
   const $sing = h("div", { class: "sing", hidden: true }, $singShelves, $singList);
   let singOpen = null; // { playlist, tracks (null while loading), failed, shown }
-  const tabBtns = [["vibe", "By vibe"], ["sing", "Apple Sing"], ["like", "Like tonight's songs"]].map(([v, label]) =>
+  const tabBtns = [["sing", "Apple Sing"], ["like", "Like tonight's songs"]].map(([v, label]) =>
     h("button", { class: "seg-btn", type: "button", "data-v": v, onclick: () => { ideasTab = v; loadIdeas(); } }, label));
   const $ideas = h("div", { class: "ideas", hidden: true },
     party.kids ? null : h("div", { class: "seg", role: "group", "aria-label": "Ideas" }, tabBtns),
@@ -1634,34 +1634,32 @@ async function viewParty(partyId) {
     }));
   }
 
-  // Apple Music's ideas for the current tab, remembered for the visit.
+  // Apple Music's songs like the ones on the list, remembered for the visit.
   const applePools = new Map();
   async function applePool() {
     if (party.kids) return [];
-    const ids = ideasTab === "like"
-      ? songs.slice(-8).map((x) => x.track_id).filter((id) => id?.startsWith("am:")).map((id) => id.slice(3))
-      : [];
-    if (ideasTab === "like" && !ids.length) return [];
-    const key = ideasTab === "vibe" ? `vibe:${vibe}` : `like:${ids.join()}`;
+    const ids = songs.slice(-8).map((x) => x.track_id).filter((id) => id?.startsWith("am:")).map((id) => id.slice(3));
+    if (!ids.length) return [];
+    const key = ids.join();
     if (!applePools.has(key)) {
-      applePools.set(key, db.functions.invoke("apple-ideas", { body: ideasTab === "vibe" ? { action: "vibe", vibe } : { action: "like", ids } })
+      applePools.set(key, db.functions.invoke("apple-ideas", { body: { action: "like", ids } })
         .then(({ data, error }) => {
           if (error) throw error;
-          return data.tracks ? data.tracks.map((track) => ({ track })) : (data.items ?? []);
+          return data.items ?? [];
         })
         .catch(() => { applePools.delete(key); return []; }));
     }
     const pool = await applePools.get(key);
     // "because" names a song on the list by its id: swap in the song itself.
-    return pool.map((x) => (x.because ? { ...x, because: songs.find((s) => s.track_id === x.because) } : x))
-      .filter((x) => x.track && (ideasTab === "vibe" || x.because));
+    return pool.map((x) => ({ ...x, because: songs.find((s) => s.track_id === x.because) }))
+      .filter((x) => x.track && x.because);
   }
 
   async function loadIdeas() {
     const seq = ++ideasSeq;
     if (ideasTab === "sing") { renderIdeas(); loadShelves(); return; }
     $ideaMore.hidden = false;
-    const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3, party.kids ? KIDS_IDEAS : undefined) : likeTheList(songs, IDEA_COUNT * 3);
+    const picks = ideasTab === "vibe" ? byVibe(vibe, songs, IDEA_COUNT * 3, KIDS_IDEAS) : likeTheList(songs, IDEA_COUNT * 3);
     likeKey = songs.map((s) => s.id).join();
     $ideaNote.hidden = ideasTab !== "like" || songs.length > 0;
     $ideaNote.textContent = "Add a few songs first, then ideas like them show up here.";
@@ -1669,7 +1667,7 @@ async function viewParty(partyId) {
     renderIdeas();
     $ideaGrid.classList.add("loading");
     if (!ideaRows.length) $ideaGrid.replaceChildren(h("p", { class: "muted small", text: "Finding songs…" }));
-    // Half from Apple Music (its karaoke playlists, or songs by artists like the ones on the list),
+    // Half from Apple Music (songs by artists like the ones on the list),
     // half from our own list. Always aim for 8: our list tops up whatever Apple can't fill.
     const fromApple = shuffle((await applePool()).filter((x) => !onList(x.track.id) && !songs.some((s) => sameSong(s, x.track))));
     if (seq !== ideasSeq) return;
