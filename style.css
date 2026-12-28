@@ -620,6 +620,8 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .ideas { margin-top: 12px; }
 .ideas[hidden], .vibe-chips[hidden] { display: none; }
 .ideas .seg { margin-top: 0; }
+.ideas .seg-btn { white-space: nowrap; }
+@media (max-width: 480px) { .ideas .seg { gap: 0; } .ideas .seg-btn { font-size: 13px; padding: 7px 10px; } }
 .vibe-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
 .vibe-chip {
   --c: var(--accent);
@@ -642,7 +644,17 @@ main .card { background: rgba(0, 0, 0, 0.5); }
 .ideas .t-name { overflow: hidden; text-overflow: ellipsis; }
 .ideas .level { flex: none; }
 .idea-more { display: block; margin: 10px auto 0; }
-.idea-more[hidden] { display: none; }
+.idea-more[hidden], .idea-title[hidden], .ideas .grid2[hidden] { display: none; }
+/* Apple's Sing playlists */
+.sing[hidden], .sing-shelves[hidden], .sing-list[hidden] { display: none; }
+.sing-list { padding-top: 12px; }
+.sing-row { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 4px 4px 10px; margin: 0 -4px; scroll-snap-type: x proximity; scroll-padding: 0 4px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.sing-tile { flex: none; width: 124px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start; }
+.sing-tile .art { display: block; width: 124px; height: 124px; border-radius: 12px; }
+.sing-tile .art-blank { display: grid; }
+.sing-tile:hover .art, .sing-tile:focus-visible .art { box-shadow: 0 0 0 2px var(--neon), 0 0 12px rgba(0, 229, 255, 0.5); }
+.sing-tile:focus-visible { outline: none; }
+.sing-name { display: block; margin-top: 6px; font-size: 14px; font-weight: 600; line-height: 1.25; }
 
 /* Owner only: add a song as someone else */
 .add-as { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); }
