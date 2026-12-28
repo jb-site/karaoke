@@ -144,7 +144,7 @@ const IDEA_COUNT = 8;
 // The kids' screens. app.js hands over its shared pieces in `ctx`.
 export function kidsViews(ctx) {
   const { h, db, $app, store, toast, avatar, nameTag, playCover, cover, montage, randomCovers, turnOrder, singersOf, knownSingers, displayName, sameName, personByName,
-    searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName,
+    searchSongs, findIdea, byVibe, saveSong, joinParty, registerPerson, signIn, openProfile, route, isOwnerName, isTestName, canSeeTests, visiblePeople,
     isAnyone, openRoulette, appleCall, sideSwitch, setKid, whoList } = ctx;
 
   const RAINBOW = ["#ff4fd8", "#ffd24a", "#3dff9a", "#00e5ff", "#ff7a1a", "#b26bff"];
@@ -159,13 +159,13 @@ export function kidsViews(ctx) {
     const { data, error } = await db.from("parties").select("id, name, created_at").eq("kids", true).eq("archived", false)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    return data ?? [];
+    return (data ?? []).filter((p) => canSeeTests() || !isTestName(p.name));
   }
 
   // ---------- who are you? ----------
   function who(partyId) {
     document.title = "Who are you? · Kids' Karaoke";
-    const list = ctx.people().filter((p) => !isTestName(p.name)).sort((a, b) => a.name.localeCompare(b.name));
+    const list = visiblePeople().sort((a, b) => a.name.localeCompare(b.name));
     const input = h("input", { class: "field", placeholder: "Type your name", maxlength: "40", autocomplete: "off", "aria-label": "Your name", required: true });
     const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Go!");
     const choose = (p) => { signIn(p); route(); };
@@ -216,6 +216,7 @@ export function kidsViews(ctx) {
       e.preventDefault();
       const name = tidy(input.value);
       if (!name) return;
+      if (isTestName(name) && !canSeeTests()) return toast("Try a different name");
       btn.disabled = true;
       const { data, error } = await db.rpc("create_party", { p_name: name, p_kids: true });
       btn.disabled = false;
@@ -241,7 +242,7 @@ export function kidsViews(ctx) {
     const current = ctx.stillHere();
     const { data: info, error } = await db.from("parties").select("id, name, apple_playlist_id").eq("id", partyId).maybeSingle();
     if (!current()) return;
-    if (error || !info) {
+    if (error || !info || (isTestName(info.name) && !canSeeTests())) {
       $app.replaceChildren(h("div", { class: "kids-page" }, sign(), h("section", { class: "card" },
         h("h2", { class: "big", text: "Can't find that party" }), h("a", { class: "btn btn-accent", href: "./?kids" }, "See all parties"))));
       return;
@@ -444,7 +445,7 @@ export function kidsViews(ctx) {
           h("div", { class: "row wrap" },
             h("button", { class: "btn btn-accent", type: "button", onclick: () => sung(first, true) }, "We sang it!"),
             next.length > 1 ? h("button", { class: "btn btn-ghost", type: "button", onclick: () => openRoulette(next,
-              ctx.people().filter((p) => guestIds.has(p.id) && !isTestName(p.name)).map((p) => p.name).sort((a, b) => a.localeCompare(b))) }, "🎲 Surprise us") : null,
+              visiblePeople().filter((p) => guestIds.has(p.id)).map((p) => p.name).sort((a, b) => a.localeCompare(b))) }, "🎲 Surprise us") : null,
             isMine(first) ? h("button", { class: `btn ${armed === first.id ? "kids-sure" : "btn-ghost"}`, type: "button", onclick: () => takeOff(first) },
               armed === first.id ? "Sure?" : "Remove") : null))
           : h("p", { class: "kids-note", text: "You've sung them all! Pick some more." }),

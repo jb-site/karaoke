@@ -13,6 +13,8 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 - **Kids:** people can be ticked as **Kid** in their profile or in Manage users (`people.kid`, migration 018). "Who are you?" shows adults first on the adults' side and kids first on the kids' side, with a button to see the others. New names typed on the kids' side are ticked for them.
 - **Kids' parties:** tick **Kids' party** when starting one (`parties.kids`, migration 017). Search leaves out songs Apple marks as explicit (and the "clean" versions of them), ideas come only from the hand-picked list in `kids.js`, and guests get simpler screens. The party link opens those screens directly; The plain address asks Adults or Kids; `?kids` is a front page with only kids' parties, `?adults` the main one. The owner gets the full page; `&view=kids` or `&view=full` switches. Explicit songs added in Apple Music go straight to **Deleted**.
 
+- **Test events and people:** any party or person with a word starting "test" in the name is hidden from everyone but the owner (and party links say "Party not found"). In **Manage users**, **Try as** shows the site as a test person, with guest powers only; **Switch** goes back. Hidden on the site, not locked in the database. Test people get their own colours and avatars, so guests' choices aren't used up (migration 019).
+
 ## How it works
 
 1. Open the site and start a party. You get a guest link and a private host link.

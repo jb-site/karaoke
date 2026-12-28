@@ -186,9 +186,13 @@ const isOwner = () => !!me && key(me.name) === key(OWNER);
 // A song for "Anyone" stores this as its only singer.
 const ANYONE = "Anyone";
 const isAnyone = (n) => key(n) === key(ANYONE);
-// Test accounts only show up for the owner.
-const isTestName = (n) => /test/i.test(n ?? "");
-const visiblePeople = () => people.filter((p) => isOwner() || !isTestName(p.name) || p.id === me?.id);
+// People and parties with a word starting "test" in their name only show up for the owner,
+// and for a test person the owner is trying the site as ("Try as" in Manage users).
+// Hidden on the site, not locked in the database.
+const isTestName = (n) => /\btest/i.test(n ?? "");
+const tryingAsTest = () => !!me && isTestName(me.name) && store.get("tryingAs") === me.id;
+const canSeeTests = () => isOwner() || tryingAsTest();
+const visiblePeople = () => people.filter((p) => canSeeTests() || !isTestName(p.name) || p.id === me?.id);
 
 // Unregistered names still get a steady colour, picked from the name.
 function colorOf(name) {
@@ -229,8 +233,9 @@ async function setKid(p, kid) {
   return true;
 }
 
-function signIn(p) {
+function signIn(p, { tryAs = false } = {}) {
   me = p;
+  if (tryAs) store.set("tryingAs", p.id); else store.del("tryingAs");
   store.set("meId", p.id);
   store.set("myName", p.name);
   renderMe();
@@ -266,6 +271,7 @@ const $me = document.getElementById("me");
 function switchUser() {
   document.querySelectorAll(".overlay").forEach((o) => o.remove());
   store.del("meId");
+  store.del("tryingAs");
   me = null;
   renderMe();
   route();
@@ -311,8 +317,8 @@ function openProfile({ welcome = false } = {}) {
       const owner = avOwner.get(a);
       return h("button", {
         class: `pick ${a === look.avatar ? "on" : ""} ${owner ? "taken" : ""}`, type: "button",
-        "aria-label": owner ? `Avatar ${a}, already taken by ${owner.name}` : `Avatar ${a}`,
-        title: owner ? `Already taken by ${owner.name}` : null, "aria-disabled": owner ? "true" : null,
+        "aria-label": owner ? `Avatar ${a}, already taken by ${takenBy(owner)}` : `Avatar ${a}`,
+        title: owner ? `Already taken by ${takenBy(owner)}` : null, "aria-disabled": owner ? "true" : null,
         "aria-pressed": String(a === look.avatar),
         onclick: () => { if (owner) return note($avNote, owner); look.avatar = a; $avNote.textContent = ""; render(); },
       }, a);
@@ -322,8 +328,8 @@ function openProfile({ welcome = false } = {}) {
       const owner = colOwner.get(c);
       return h("button", {
         class: `swatch ${c === look.color ? "on" : ""} ${owner ? "taken" : ""}`, type: "button", style: `--pc:${c}`,
-        "aria-label": owner ? `Colour already taken by ${owner.name}` : `Colour ${c}`,
-        title: owner ? `Already taken by ${owner.name}` : null, "aria-disabled": owner ? "true" : null,
+        "aria-label": owner ? `Colour already taken by ${takenBy(owner)}` : `Colour ${c}`,
+        title: owner ? `Already taken by ${takenBy(owner)}` : null, "aria-disabled": owner ? "true" : null,
         "aria-pressed": String(c === look.color),
         onclick: () => { if (owner) return note($colNote, owner); look.color = c; $colNote.textContent = ""; render(); },
       }, owner ? h("span", { class: "sw-av", "aria-hidden": "true", text: owner.avatar }) : null);
@@ -331,7 +337,8 @@ function openProfile({ welcome = false } = {}) {
   }
   const $avNote = h("p", { class: "taken-note", "aria-live": "polite" });
   const $colNote = h("p", { class: "taken-note", "aria-live": "polite" });
-  const note = ($el, owner) => { $el.replaceChildren("Already taken by ", nameTag(owner.name)); };
+  const takenBy = (p) => (visiblePeople().includes(p) ? p.name : "someone else");
+  const note = ($el, owner) => { $el.replaceChildren("Already taken by ", visiblePeople().includes(owner) ? nameTag(owner.name) : "someone else"); };
   const close = () => $overlay.remove();
   async function save() {
     const newName = $nameField.value.replace(/\s+/g, " ").trim();
@@ -450,6 +457,9 @@ async function openPeopleManager() {
           render();
         } }, on ? `✓ ${party.name}` : party.name);
     }));
+    if (isTestName(p.name)) $parties.append(h("button", { class: "btn btn-ghost btn-sm pa-try", type: "button",
+      title: `See the site as ${p.name}. Tap Switch to come back`,
+      onclick: () => { close(); signIn(p, { tryAs: true }); route(); scrollTo(0, 0); } }, `Try as ${p.name}`));
     let armed = false;
     const $del = p.id === me.id ? h("span", { class: "pa-del" }) : h("button", {
       class: "btn btn-ghost btn-sm btn-danger pa-del", type: "button", "aria-label": `Delete ${p.name}`,
@@ -543,7 +553,7 @@ async function viewWhoAreYou() {
     },
   }, input, btn);
   const choose = (p) => { signIn(p); route(); };
-  const sorted = people.filter((p) => !isTestName(p.name)).sort((a, b) =>
+  const sorted = visiblePeople().sort((a, b) =>
     (key(b.name) === key(OWNER)) - (key(a.name) === key(OWNER)) || a.name.localeCompare(b.name));
   const grid = (list) => h("div", { class: "people-grid" }, list.map((p) => h("button", {
     class: "person", type: "button", style: `--pc:${p.color}`, onclick: () => choose(p),
@@ -847,6 +857,7 @@ function viewLanding() {
     class: "stack",
     onsubmit: async (e) => {
       e.preventDefault();
+      if (isTestName(input.value) && !canSeeTests()) return toast("Pick a name without \"test\" in it");
       btn.disabled = true;
       const { data, error } = await db.rpc("create_party", { p_name: input.value.trim(), p_kids: kidsBox.checked });
       btn.disabled = false;
@@ -880,18 +891,19 @@ const randomCovers = (imgs) => [...new Set(imgs.filter(Boolean))]
   .map((u) => [Math.random(), u]).sort((a, b) => a[0] - b[0]).slice(0, 4).map((x) => x[1]);
 
 async function renderPartyList($box, $archBox) {
-  const [{ data, error }, { data: covers }, { data: kidsRows }] = await Promise.all([
+  const [{ data: all, error }, { data: covers }, { data: kidsRows }] = await Promise.all([
     db.rpc("list_parties"),
     db.from("songs").select("party_id, image").is("deleted_at", null),
     db.from("parties").select("id").eq("kids", true),
   ]);
+  const data = (all ?? []).filter((p) => canSeeTests() || !isTestName(p.name));
   const kidsIds = new Set((kidsRows ?? []).map((p) => p.id));
   const coversOf = new Map();
   for (const c of covers ?? []) {
     if (!coversOf.has(c.party_id)) coversOf.set(c.party_id, []);
     coversOf.get(c.party_id).push(c.image);
   }
-  if (error || !data?.length) { $box.replaceChildren(); $archBox.replaceChildren(); return; }
+  if (error || !data.length) { $box.replaceChildren(); $archBox.replaceChildren(); return; }
   const active = data.filter((p) => !p.archived);
   const archived = data.filter((p) => p.archived);
   const reload = () => renderPartyList($box, $archBox);
@@ -910,7 +922,8 @@ async function renderPartyList($box, $archBox) {
     const href = isOwner() ? `./?p=${p.id}#host=${p.host_key}` : `./?p=${p.id}`;
     const nameLink = h("a", { class: "p-name", href, text: p.name });
     const main = h("div", { class: "track-text" }, nameLink,
-      h("div", { class: "t-meta" }, meta, kidsIds.has(p.id) ? h("span", { class: "kids-badge", text: "Kids" }) : null));
+      h("div", { class: "t-meta" }, meta, kidsIds.has(p.id) ? h("span", { class: "kids-badge", text: "Kids" }) : null),
+      isTestName(p.name) ? h("div", { class: "t-meta", text: "Only you see this" }) : null);
     const $row = h("div", { class: "party-row" }, montage(randomCovers(coversOf.get(p.id) ?? []), "sm"), main);
 
     function startRename() {
@@ -969,7 +982,8 @@ async function viewParty(partyId) {
   // Who's the host? The key can come in the link (#host=…) or be remembered on this device.
   const hashKey = new URLSearchParams(location.hash.slice(1)).get("host");
   if (hashKey) store.set(`host:${partyId}`, hashKey);
-  let hostKey = store.get(`host:${partyId}`);
+  // Trying the site as a test person shows what a guest sees, so this device's host key is left out.
+  let hostKey = tryingAsTest() ? null : store.get(`host:${partyId}`);
   // The owner gets host powers at every party, no link needed.
   if (!hostKey && isOwner()) {
     const { data } = await db.rpc("list_parties");
@@ -981,7 +995,7 @@ async function viewParty(partyId) {
     hostKey ? db.rpc("is_host", { p_party: partyId, p_host_key: hostKey }) : Promise.resolve({ data: false }),
   ]);
   if (seq !== routeSeq) return; // switched user while this was loading
-  if (pErr || !party) {
+  if (pErr || !party || (isTestName(party.name) && !canSeeTests())) {
     $app.replaceChildren(h("section", { class: "card narrow" },
       h("h1", { text: "Party not found" }),
       h("p", { class: "muted", text: "Check the link, or start a new one." }),
@@ -1053,6 +1067,7 @@ async function viewParty(partyId) {
     h("div", { class: "pt-text" },
       h("h1", { class: "party-name", text: party.name }),
       $count,
+      isTestName(party.name) ? h("p", { class: "muted", text: isOwner() ? "Test event. Only you see it." : "Test event." }) : null,
       party.kids ? h("p", { class: "muted" }, "Kids' party. ",
         h("a", { class: "linkish", href: `./?p=${partyId}&view=kids`, text: "See the kids' screen" })) : null),
     h("div", { class: "row wrap pt-actions" },
@@ -1065,7 +1080,7 @@ async function viewParty(partyId) {
   // --- guest list: who's at this party ---
   let guestIds = new Set();
   const canManageGuests = () => isHost || isOwner();
-  const guests = () => people.filter((p) => guestIds.has(p.id) && (isOwner() || !isTestName(p.name) || p.id === me?.id));
+  const guests = () => visiblePeople().filter((p) => guestIds.has(p.id));
   const amGuest = () => !!me && guestIds.has(me.id);
   async function setGuest(person, here) {
     const { error } = await db.rpc("set_guest", { p_party: partyId, p_person: person.id, p_here: here });
@@ -1093,7 +1108,7 @@ async function viewParty(partyId) {
   function renderGuests() {
     const typing = document.activeElement === $guestIn;
     const list = guests().sort((a, b) => a.name.localeCompare(b.name));
-    const addable = people.filter((p) => !guestIds.has(p.id) && (isOwner() || !isTestName(p.name)))
+    const addable = visiblePeople().filter((p) => !guestIds.has(p.id))
       .sort((a, b) => a.name.localeCompare(b.name));
     // Hosts add guests by name: pick someone from the list, or type a new name to create them.
     let $add = null;
@@ -1682,7 +1697,7 @@ async function viewParty(partyId) {
   // Songs added straight to the Apple Music playlist (on the Apple TV or iPad) arrive
   // without a name. Anyone can say who added them; that person then sings it.
   function adderPicker(song) {
-    const names = (guests().length ? guests() : people.filter((p) => !isTestName(p.name)))
+    const names = (guests().length ? guests() : visiblePeople())
       .map((p) => p.name).sort((a, b) => a.localeCompare(b));
     const sel = h("select", { class: "adder-pick", "aria-label": `Who added ${song.title}?` },
       h("option", { value: "", text: "Who added this?" }),
@@ -2291,7 +2306,7 @@ async function isKidsParty(id) {
 
 const kidsUI = kidsViews({
   h, db, $app, store, toast, avatar, nameTag, playCover, cover, montage, randomCovers, turnOrder, singersOf, knownSingers, displayName, sameName, personByName,
-  findIdea, byVibe, registerPerson, signIn, openProfile, route, isTestName, isAnyone, appleCall,
+  findIdea, byVibe, registerPerson, signIn, openProfile, route, isTestName, canSeeTests, visiblePeople, isAnyone, appleCall,
   searchSongs: searchApple,
   saveSong: async (partyId, track, name) => {
     const error = await insertSong(partyId, track, name);
