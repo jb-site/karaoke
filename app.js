@@ -2129,7 +2129,7 @@ async function viewParty(partyId) {
             ...(s.played_at && knownSingers(s).length ? nameTags(knownSingers(s), false) : [nameTag(s.requested_by, false)])),
           s.played_at ? h("div", { class: "sung-line" }, scorePill(s),
             s.requested_by === APPLE_ADDED ? h("button", { class: "score-pill", type: "button", "aria-label": `Add ${s.title} to the playlist`,
-              onclick: (e) => playlistFromPlayed(s, e.currentTarget) }, "Add to playlist") : null) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
+              onclick: (e) => playlistFromPlayed(s, e.currentTarget) }, "+ Playlist") : null) : s.requested_by === APPLE_ADDED ? adderPicker(s) : null),
         h("button", {
           class: `sung-btn ${s.played_at ? "on" : ""}`, type: "button",
           "aria-label": s.played_at ? `Mark ${s.title} as not sung` : `Mark ${s.title} as sung`,
