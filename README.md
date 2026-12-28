@@ -15,6 +15,8 @@ Everyone sees who picked each song. The host turns the list into a Spotify playl
 
 - **Test events and people:** any party or person with a word starting "test" in the name is hidden from everyone but the owner (and party links say "Party not found"). In **Manage users**, **Try as** shows the site as a test person, with guest powers only; **Switch** goes back. Hidden on the site, not locked in the database. Test people get their own colours and avatars, so guests' choices aren't used up (migration 019).
 
+- **Reusing a playlist:** a new party can start with the songs from an old one, picked on the new party form or with **Reuse this playlist** under a party's list (host only). Songs keep who added them, who sings them and their order, and start unsung with no scores. Deleted songs, and songs Apple Music played that nobody chose, are left out. The old party isn't changed and the new one gets its own Apple playlist. A kids' party can only reuse a kids' party. Migration 020.
+
 ## How it works
 
 1. Open the site and start a party. You get a guest link and a private host link.

@@ -212,18 +212,17 @@ export function kidsViews(ctx) {
     if (!current()) return;
     const input = h("input", { class: "field", placeholder: "Party name", maxlength: "80", "aria-label": "Party name", required: true });
     const btn = h("button", { class: "btn btn-accent", type: "submit" }, "Make it!");
-    const form = h("form", { class: "row new-person", onsubmit: async (e) => {
+    const picker = ctx.songsPicker({ kids: true });
+    const form = h("form", { class: "stack", onsubmit: async (e) => {
       e.preventDefault();
       const name = tidy(input.value);
       if (!name) return;
       if (isTestName(name) && !canSeeTests()) return toast("Try a different name");
       btn.disabled = true;
-      const { data, error } = await db.rpc("create_party", { p_name: name, p_kids: true });
+      const made = await picker.create(name, true);
       btn.disabled = false;
-      if (error || !data?.[0]) return toast("That didn't work. Try again.");
-      store.set(`host:${data[0].id}`, data[0].host_key);
-      location.assign(`./?p=${data[0].id}&view=kids`);
-    } }, input, btn);
+      if (made) location.assign(`./?p=${made.id}&view=kids`);
+    } }, picker.el, h("div", { class: "row new-person" }, input, btn));
     $app.replaceChildren(h("div", { class: "kids-page" }, sign(), sideSwitch(true),
       parties.length ? h("section", { class: "card neon-card" },
         h("h2", { class: "big", text: "Pick a party" }),
