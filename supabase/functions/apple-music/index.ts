@@ -8,6 +8,7 @@
 //                                      songs added in the Music app (e.g. on the iPad)
 //   fresh    { party, hostKey, order? } makes a new Apple playlist in the given song order
 //   night    { party, hostKey, on }    start/stop marking songs as sung from recently played
+//   played   { party, hostKey? }       check recently played now, without the playlist sync
 //   info     { party }                 the party's playlists that still exist in Apple Music:
 //                                      the one being synced (with its tracks) and older copies
 //
@@ -219,10 +220,19 @@ const artUrl = (a: Record<string, unknown>) => {
   return url && /^https:\/\/is[0-9]+-ssl\.mzstatic\.com\//.test(url) ? url : null;
 };
 
+// A song that came from Apple Music, not from a guest. Blocked ones go straight to Deleted.
+const FILTERED = "Explicit filter";
+const songRow = (party: string, id: string, a: Record<string, unknown>, blocked: boolean) => ({
+  party_id: party, track_id: `am:${id}`,
+  title: cap(a.name, 300) ?? "Unknown song", artist: cap(a.artistName, 300) ?? "Unknown artist",
+  album: cap(a.albumName, 300), year: cap(a.releaseDate, 4), image: artUrl(a),
+  requested_by: IMPORT_NAME, singers: ["Anyone"],
+  ...(blocked ? { deleted_at: new Date().toISOString(), deleted_by: FILTERED } : {}),
+});
+
 // Pull in songs that are in the Apple playlist but not in the app (added on the iPad).
 // At a kids' party, explicit ones go straight to the Deleted section: guests never see them,
 // and the host is told they're still in the Apple playlist (Apple won't let us remove them).
-const FILTERED = "Explicit filter";
 async function pullNew(party: string, playlistId: string, ut: string, kids: boolean) {
   const [inApple, known] = await Promise.all([playlistCatalogIds(playlistId, ut), knownCounts(party, playlistId)]);
   const seen = new Map<string, number>();
@@ -251,13 +261,7 @@ async function pullNew(party: string, playlistId: string, ut: string, kids: bool
     }
     const a = info.get(id);
     if (!a) continue;
-    const { error } = await db.from("songs").insert({
-      party_id: party, track_id: `am:${id}`,
-      title: cap(a.name, 300) ?? "Unknown song", artist: cap(a.artistName, 300) ?? "Unknown artist",
-      album: cap(a.albumName, 300), year: cap(a.releaseDate, 4), image: artUrl(a),
-      requested_by: IMPORT_NAME, singers: ["Anyone"],
-      ...(blocked ? { deleted_at: new Date().toISOString(), deleted_by: FILTERED } : {}),
-    });
+    const { error } = await db.from("songs").insert(songRow(party, id, a, blocked));
     if (!error && !blocked) added++;
   }
   // Only once they're in the list: if Apple or the database fails above, the next sync tries again.
@@ -290,38 +294,81 @@ async function newPlaylist(party: { id: string; name: string }, order: string[],
 
 // ---------- sung songs, from the account's recently played list ----------
 
-// Catalogue ids of recently played songs, newest first (all devices on the account).
-async function recentPlayed(ut: string): Promise<string[]> {
+// Recently played songs, newest first (all devices on the account).
+async function recentPlayed(ut: string): Promise<{ id: string; title: string }[]> {
   const res = await apple("/me/recent/played/tracks?types=songs,library-songs&limit=30", ut);
-  const out: string[] = [];
+  const out: { id: string; title: string }[] = [];
   // deno-lint-ignore no-explicit-any
   for (const t of res?.data ?? []) {
     const pp = t.attributes?.playParams ?? {};
     const id = t.type === "songs" ? t.id : (pp.catalogId ?? null);
-    if (id) out.push(String(id));
+    if (id) out.push({ id: String(id), title: `${t.attributes?.name ?? "Unknown song"} by ${t.attributes?.artistName ?? "unknown artist"}` });
   }
   return out;
 }
 
-// Songs that have come to the top of the list since the last check count as played now.
-// Apple gives no play times, so plays from before "Start the night" sit in the snapshot.
-async function trackPlays(party: string, ut: string, snapshot: string[] | null) {
-  const cur = await recentPlayed(ut);
-  const prev = snapshot ?? [];
-  let fresh: string[];
-  if (!prev.length) fresh = cur;
-  else {
-    // Everything above where the previous newest song now sits is new.
-    const k = cur.indexOf(prev[0]);
-    fresh = k === -1 ? cur.filter((id) => !prev.includes(id)) : cur.slice(0, k);
+// What's been played since the last check: everything above the point where the list carries
+// on as it was before. Playing an old song again can move it to the top, so look for a run of
+// songs still in their old order rather than for one particular song.
+const RUN = 5;
+function newPlays(cur: string[], prev: string[]): string[] {
+  if (!prev.length) return cur;
+  for (let i = 0; i < cur.length; i++) {
+    let at = -1;
+    if (cur.slice(i, i + RUN).every((id) => (at = prev.indexOf(id, at + 1)) !== -1)) return cur.slice(0, i);
   }
+  return cur.filter((id) => !prev.includes(id));
+}
+
+// Titles vary between releases ("Remastered", "feat." and so on), and someone searching on the
+// Apple TV may pick a different release from the one on the list. Same rules as ideas.js.
+const norm = (x: unknown) => String(x ?? "").toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+const baseTitle = (t: unknown) => norm(String(t ?? "").replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/\s+-\s+.*$/, ""));
+const firstArtist = (a: unknown) => norm(String(a ?? "").split(/\s*(?:,|&| feat\.? | ft\.? | x | and )\s*/i)[0]);
+type Named = { title: string; artist: string };
+const sameSong = (a: Named, b: Named) => !!baseTitle(a.title) && baseTitle(a.title) === baseTitle(b.title) &&
+  (norm(a.artist).includes(firstArtist(b.artist)) || norm(b.artist).includes(firstArtist(a.artist)));
+
+// Songs that have come to the top of the list since the last check count as played now. Ones that
+// aren't in the party (queued straight on the Apple TV, say) are added to it, already played.
+// Apple gives no play times, so plays from before "Start the night" sit in the snapshot.
+async function trackPlays(party: string, ut: string, snapshot: string[] | null, kids: boolean) {
+  const recent = await recentPlayed(ut);
+  const cur = recent.map((r) => r.id);
+  const latest = recent[0]?.title ?? null;
+  const fresh = [...new Set(newPlays(cur, snapshot ?? []))];
+  let sung = 0, added = 0;
+  if (fresh.length) {
+    const songs = await activeSongs(party);
+    const byTrack = new Map(songs.map((s) => [s.track_id, s]));
+    const strangers = fresh.filter((id) => !byTrack.has(`am:${id}`));
+    const info = strangers.length ? await catalogSongs(strangers) : new Map<string, Record<string, unknown>>();
+    const now = Date.now();
+    for (const [i, id] of fresh.entries()) {
+      const played_at = new Date(now - i * 1000).toISOString(); // a second apart, to keep the order
+      const a = info.get(id);
+      const named = a && { title: String(a.name ?? ""), artist: String(a.artistName ?? "") };
+      const same = named ? songs.filter((s) => !s.deleted_at && sameSong(s, named)) : [];
+      const song = byTrack.get(`am:${id}`) ?? same.find((s) => !s.played_at) ?? same[0];
+      if (song) {
+        // Deleted songs stay deleted: they may still be in the Apple playlist and get skipped past.
+        if (song.deleted_at || song.played_at) continue;
+        const { error } = await db.from("songs").update({ played_at }).eq("id", song.id);
+        if (error) throw error;
+        song.played_at = played_at;
+        sung++;
+        continue;
+      }
+      if (!a) continue;
+      const blocked = kids && a.contentRating === "explicit";
+      const { error } = await db.from("songs").insert({ ...songRow(party, id, a, blocked), played_at });
+      if (error && error.code !== "23505") throw error; // 23505: another check just added it
+      if (!error && !blocked) added++;
+    }
+  }
+  // Only once they're saved: if Apple or the database fails above, the next check tries again.
   await db.from("parties").update({ apple_recent_snapshot: cur }).eq("id", party);
-  if (!fresh.length) return 0;
-  const ids = new Set(fresh.map((id) => `am:${id}`));
-  const songs = (await activeSongs(party)).filter((s) => !s.deleted_at && !s.played_at && ids.has(s.track_id));
-  if (!songs.length) return 0;
-  await db.from("songs").update({ played_at: new Date().toISOString() }).in("id", songs.map((s) => s.id));
-  return songs.length;
+  return { sung: sung + added, added, latest };
 }
 
 // ---------- handler ----------
@@ -370,16 +417,25 @@ Deno.serve(async (req) => {
     const ut = await userToken();
     if (!ut) return json({ connected: false });
 
+    const tracking = !!party.apple_tracking_until && new Date(party.apple_tracking_until) > new Date();
+
     if (action === "night") {
       if (!(await isHost(partyId, hostKey))) return json({ error: "Host only" }, 403);
       if (body.on) {
-        const snap = await recentPlayed(ut);
+        const snap = (await recentPlayed(ut)).map((r) => r.id);
         const until = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
         await db.from("parties").update({ apple_tracking_until: until, apple_recent_snapshot: snap }).eq("id", partyId);
         return json({ connected: true, trackingUntil: until });
       }
       await db.from("parties").update({ apple_tracking_until: null }).eq("id", partyId);
       return json({ connected: true, trackingUntil: null });
+    }
+
+    if (action === "played") {
+      if (!tracking) return json({ connected: true, tracking: false });
+      const { latest, ...found } = await trackPlays(partyId, ut, party.apple_recent_snapshot, party.kids);
+      // What the owner last listened to is only for the host.
+      return json({ connected: true, tracking: true, ...found, ...(await isHost(partyId, hostKey) ? { latest } : {}) });
     }
 
     if (action === "info") {
@@ -443,8 +499,8 @@ Deno.serve(async (req) => {
         pushed = await pushNew(partyId, playlistId, ut);
       }
       let sung = 0;
-      if (party.apple_tracking_until && new Date(party.apple_tracking_until) > new Date()) {
-        sung = await trackPlays(partyId, ut, party.apple_recent_snapshot).catch(() => 0);
+      if (tracking) {
+        sung = await trackPlays(partyId, ut, party.apple_recent_snapshot, party.kids).then((r) => r.sung).catch(() => 0);
       }
       await db.from("parties").update({ apple_synced_at: new Date().toISOString(), apple_sync_lock: null }).eq("id", partyId);
       lockedParty = null;
